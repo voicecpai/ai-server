@@ -1,0 +1,63 @@
+# --------------------
+# Python
+# --------------------
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+.Python
+
+# --------------------
+# Virtual Environments
+# --------------------
+.venv/
+venv/
+ENV/
+env/
+
+# --------------------
+# Poetry
+# --------------------
+# poetry.lock은 팀/운영 프로젝트면 커밋 권장
+# 개인 실험이면 선택 (지금은 커밋해도 OK)
+# poetry.lock
+
+# --------------------
+# Environment variables
+# --------------------
+.env
+.env.*
+!.env.example
+
+# --------------------
+# Logs
+# --------------------
+*.log
+
+# --------------------
+# IDE / Editor
+# --------------------
+.vscode/
+.idea/
+*.iml
+
+# --------------------
+# OS
+# --------------------
+.DS_Store
+Thumbs.db
+
+# --------------------
+# Test / coverage
+# --------------------
+.coverage
+htmlcov/
+.pytest_cache/
+
+# --------------------
+# Build / distribution
+# --------------------
+dist/
+build/
+*.egg-info/

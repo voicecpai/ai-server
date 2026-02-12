@@ -2,8 +2,10 @@
 # Controller 기능
 
 import os
+import uuid
 import shutil
 import urllib.parse
+import logging
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
@@ -12,9 +14,10 @@ from app.core.security import get_current_user
 from app.services import audio_service, stt_service, translation_service, voice_service
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 @router.post("/process")
-async def process_voice_translation(
+def process_voice_translation(
     target_lang: str = Form(...),
     audio: UploadFile = File(...),
     current_user: dict = Depends(get_current_user) # Spring JWT 검증
@@ -24,11 +27,14 @@ async def process_voice_translation(
     1. Audio Upload -> 2. STT -> 3. Translate -> 4. Voice Clone -> 5. TTS Stream
     """
     user_id = current_user["id"]
-    
+
     # 1. 파일 임시 저장
-    ext = os.path.splitext(audio.filename)[1].lower()
-    temp_path = os.path.join(settings.UPLOAD_DIR, f"{user_id}_temp{ext}")
-    
+    filename = audio.filename or "audio.webm"
+    ext = os.path.splitext(filename)[1].lower() or ".webm"
+    request_id = uuid.uuid4().hex[:8]
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"{user_id}_{request_id}_temp{ext}")
+    wav_path = None
+
     with open(temp_path, "wb") as buffer:
         shutil.copyfileobj(audio.file, buffer)
 
@@ -67,10 +73,17 @@ async def process_voice_translation(
             headers=headers
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
-        print(f"Error processing voice: {e}")
+        logger.exception("Error processing voice")
         raise HTTPException(status_code=500, detail=str(e))
-        
+
     finally:
-        # (선택) 임시 파일 정리 로직 추가 가능
-        pass
+        try:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+            if wav_path and os.path.exists(wav_path):
+                os.remove(wav_path)
+        except Exception:
+            logger.warning("Temporary file cleanup failed", exc_info=True)

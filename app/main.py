@@ -1,9 +1,23 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.api.v1.endpoints import voice_translation 
 from app.core.config import settings
 
 app = FastAPI(title="VoicePlan AI Server")
+
+# CORS 설정 (Spring Boot 서버에서의 요청 허용)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:8080",  # Spring Boot
+        "http://localhost:5173",  # React (개발 시 직접 호출 테스트용)
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Source-Text", "X-Translated-Text", "X-Voice-ID"],
+)
 
 # 정적 파일 (생성된 오디오 접근용)
 app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")

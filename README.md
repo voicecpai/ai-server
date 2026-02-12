@@ -1,34 +1,98 @@
-# Slack Notification Bot (FastAPI)
+# Voice Translation API (FastAPI)
 
-FastAPI 기반으로 만든 **Slack 알림 봇**입니다.  
-정해진 시간에 자동으로 Slack 채널 또는 DM으로 메시지를 전송하는 용도로 사용합니다.
+FastAPI 기반의 오디오 처리 서버입니다.  
+업로드한 음성을 텍스트로 변환(STT)하고, 목표 언어로 번역한 뒤, 음성 합성(TTS) 결과를 스트리밍으로 반환합니다.
 
----
+## Features
+- 음성 파일 업로드 처리 (`multipart/form-data`)
+- STT (OpenAI Whisper)
+- 번역 (OpenAI Chat Completions)
+- 음성 클로닝 + TTS 스트리밍 (ElevenLabs)
+- JWT Bearer 토큰 기반 인증
 
-## 🚀 Features
-- FastAPI 기반 REST API
-- Slack Bot API 연동
-- 정기 알림 / 수동 알림 전송
-- Poetry 기반 의존성 관리
-- Cloud Run 등 서버리스 배포에 적합한 구조
-
----
-
-## 🛠 Tech Stack
-- Python 3.11+
+## Tech Stack
+- Python 3.12+
 - FastAPI
 - Uvicorn
 - Poetry
-- Slack SDK
+- OpenAI API
+- ElevenLabs API
 
----
+## API
 
-## 📁 Project Structure
+### Health Check
+- `GET /health`
 
----
+응답 예시:
+```json
+{
+  "status": "ok",
+  "service": "FastAPI AI Server"
+}
+```
 
-## ⚙️ Setup
+### Voice Translation
+- `POST /api/v1/voice/process`
+- `Authorization: Bearer <JWT>`
+- `Content-Type: multipart/form-data`
 
-### 1. Install dependencies
+폼 필드:
+- `target_lang` (string): 번역 대상 언어 (예: `English`, `Japanese`)
+- `audio` (file): 입력 음성 파일
+
+처리 흐름:
+1. 업로드 파일 저장
+2. 필요 시 WebM -> WAV 변환
+3. STT
+4. 번역
+5. 사용자 음성 클로닝(최초 1회) 또는 기존 voice ID 재사용
+6. TTS 오디오 스트리밍 응답
+
+응답:
+- `audio/mpeg` 스트리밍 바디
+- 헤더:
+  - `X-Source-Text`: 원문 텍스트(URL 인코딩)
+  - `X-Translated-Text`: 번역 텍스트(URL 인코딩)
+  - `X-Voice-ID`: ElevenLabs voice ID
+
+## Project Structure
+```text
+app/
+  main.py
+  core/
+    config.py
+    security.py
+  services/
+    audio_service.py
+    stt_service.py
+    translation_service.py
+    voice_service.py
+  app/api/v1/endpoints/
+    voice_translation.py
+```
+
+## Setup
+
+### 1) Install dependencies
 ```bash
 poetry install
+```
+
+### 2) Create environment file
+`.env` 파일을 생성하고 아래 값을 설정하세요.
+
+```env
+OPENAI_API_KEY=your_openai_api_key
+ELEVENLABS_API_KEY=your_elevenlabs_api_key
+JWT_SECRET_KEY=your_jwt_secret_key
+```
+
+### 3) Run server
+```bash
+poetry run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+## Notes
+- JWT secret은 토큰 발급 서버(Spring 등)와 동일해야 합니다.
+- 업로드 파일은 `uploads/` 디렉터리에 저장됩니다.
+- ElevenLabs voice ID 매핑은 `user_voice_map.json`에 저장됩니다.

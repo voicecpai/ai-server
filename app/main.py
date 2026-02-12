@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from app.api.v1.endpoints import voice_translation
+from app.api.v1.endpoints import voice_translation 
 from app.core.config import settings
 
 app = FastAPI(title="VoicePlan AI Server")

@@ -4,6 +4,7 @@ import os
 import tempfile
 import threading
 import uuid
+import logging
 
 import requests
 
@@ -11,6 +12,7 @@ from app.core.config import settings
 
 VOICE_DB_FILE = os.path.join(settings.UPLOAD_DIR, "user_voice_map.json")
 VOICE_DB_LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 def _load_voice_db():
@@ -90,6 +92,25 @@ def stream_speech(text: str, voice_id: str):
         if response.status_code != 200:
             raise Exception(f"TTS Error: {response.text}")
 
-        for chunk in response.iter_content(chunk_size=1024):
-            if chunk:
-                yield chunk
+        logger.info(
+            "ElevenLabs TTS response: status=%s, content-type=%s, content-length=%s",
+            response.status_code,
+            response.headers.get("content-type"),
+            response.headers.get("content-length"),
+        )
+
+        chunk_iter = response.iter_content(chunk_size=1024)
+        first_chunk = next((chunk for chunk in chunk_iter if chunk), None)
+        if not first_chunk:
+            raise Exception("TTS Error: empty audio stream from ElevenLabs")
+
+        total_bytes = len(first_chunk)
+        yield first_chunk
+
+        for chunk in chunk_iter:
+            if not chunk:
+                continue
+            total_bytes += len(chunk)
+            yield chunk
+
+        logger.info("ElevenLabs TTS stream completed: voice_id=%s, total_bytes=%d", voice_id, total_bytes)

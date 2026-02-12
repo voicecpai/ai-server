@@ -19,3 +19,25 @@ def translate_text(text: str, target_lang: str) -> str:
     except Exception as e:
         print(f"Translation Error: {e}")
         return text # 실패 시 원문 반환
+
+
+def back_translate_text_to_korean(translated_text: str) -> str:
+    system_prompt = (
+        "너는 번역 전문가야. 다음 문장을 한국어(ko)로 자연스럽게 번역해줘. "
+        "부가 설명 없이 번역된 한국어 문장만 출력해."
+    )
+
+    user_prompt = f"{translated_text}"
+
+    try:
+        response = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        )
+        return response.choices[0].message.content.strip()
+    except Exception as e:
+        print(f"Back Translation(KO) Error: {e}")
+        return ""

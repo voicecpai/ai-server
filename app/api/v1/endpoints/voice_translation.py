@@ -53,17 +53,27 @@ def process_voice_translation(
 
         # 4. Translation (GPT)
         translated_text = translation_service.translate_text(source_text, target_lang)
+        back_translated_text = translation_service.back_translate_text_to_korean(translated_text)
 
         # 5. Voice Cloning (ElevenLabs) - 기존 ID 재사용 or 생성
         voice_id = voice_service.get_or_create_voice_id(user_id, voice_sample_path)
 
         # 6. TTS Streaming
         audio_stream = voice_service.stream_speech(translated_text, voice_id)
+        logger.info(
+            "TTS start: user_id=%s, voice_id=%s, source_len=%d, translated_len=%d, back_translated_len=%d",
+            user_id,
+            voice_id,
+            len(source_text),
+            len(translated_text),
+            len(back_translated_text) if back_translated_text else 0,
+        )
 
         # 응답 헤더에 메타데이터 포함 (URL Encoding 필수)
         headers = {
             "X-Source-Text": urllib.parse.quote(source_text),
             "X-Translated-Text": urllib.parse.quote(translated_text),
+            "X-Back-Translated-Text": urllib.parse.quote(back_translated_text) if back_translated_text else "",
             "X-Voice-ID": voice_id
         }
 

@@ -16,7 +16,13 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Source-Text", "X-Translated-Text", "X-Voice-ID"],
+    expose_headers=[
+        "X-Source-Text",
+        "X-Translated-Text",
+        "X-Back-Translated-Text",
+        "X-Voice-ID",
+        "Content-Type",
+    ],
 )
 
 # 정적 파일 (생성된 오디오 접근용)

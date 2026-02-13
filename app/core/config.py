@@ -9,7 +9,13 @@ load_dotenv()
 class Settings:
     # Spring Boot와 공유하는 JWT 설정
     JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "RANDOM_SECRET_KEY") # Spring의 secret값과 동일해야 함
-    JWT_ALGORITHM: str = "HS256"
+    # 단일 값(HS256) 또는 콤마 구분(HS256,HS512) 모두 허용
+    _jwt_algorithms_raw: str = os.getenv("JWT_ALGORITHMS", os.getenv("JWT_ALGORITHM", "HS256,HS512"))
+    JWT_ALGORITHMS: list[str] = [alg.strip() for alg in _jwt_algorithms_raw.split(",") if alg.strip()]
+    # 호환용: 기존 코드가 JWT_ALGORITHM을 참조해도 첫 번째 알고리즘을 사용
+    JWT_ALGORITHM: str = JWT_ALGORITHMS[0]
+    # Spring에서 secret을 Base64로 관리할 때 true
+    JWT_SECRET_IS_BASE64: bool = os.getenv("JWT_SECRET_IS_BASE64", "false").lower() in ("1", "true", "yes", "y")
     
     # OpenAI & ElevenLabs
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY")

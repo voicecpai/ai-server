@@ -10,8 +10,8 @@ app = FastAPI(title="VoicePlan AI Server")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:8080",  # Spring Boot
-        "http://localhost:5173",  # React (개발 시 직접 호출 테스트용)
+        "http://localhost:5173",
+        "https://voicetwin-front.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],

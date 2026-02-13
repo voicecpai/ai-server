@@ -13,4 +13,4 @@ COPY . .
 EXPOSE 8000
 
 # main:app 부분은 네 실제 엔트리포인트로 수정
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

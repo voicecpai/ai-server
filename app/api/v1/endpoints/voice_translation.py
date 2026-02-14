@@ -7,7 +7,7 @@ import shutil
 import urllib.parse
 import logging
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.core.config import settings
@@ -20,6 +20,23 @@ logger = logging.getLogger(__name__)
 
 class TextToSpeechRequest(BaseModel):
     text: str
+
+
+def _collect_audio_bytes(audio_stream) -> bytes:
+    try:
+        audio_bytes = b"".join(chunk for chunk in audio_stream if chunk)
+    except voice_service.VoiceNotFoundError:
+        raise
+    except voice_service.TTSServiceError as e:
+        raise HTTPException(status_code=502, detail=f"TTS 생성 실패: {e}")
+    except Exception as e:
+        logger.exception("TTS stream interrupted while reading from ElevenLabs")
+        raise HTTPException(status_code=502, detail=f"TTS 스트림 수신 실패: {e}")
+
+    if not audio_bytes:
+        raise HTTPException(status_code=502, detail="TTS 오디오 생성에 실패했습니다. (empty audio bytes)")
+
+    return audio_bytes
 
 
 @router.post("/process")
@@ -64,15 +81,27 @@ def process_voice_translation(
         # 5. Voice Cloning (ElevenLabs) - 기존 ID 재사용 or 생성
         voice_id = voice_service.get_or_create_voice_id(user_id, voice_sample_path)
 
-        # 6. TTS Streaming
-        audio_stream = voice_service.stream_speech(translated_text, voice_id)
+        # 6. TTS
+        try:
+            audio_stream = voice_service.stream_speech(translated_text, voice_id)
+            audio_bytes = _collect_audio_bytes(audio_stream)
+        except voice_service.VoiceNotFoundError:
+            logger.warning(
+                "Stale voice_id detected on /process. Recreating voice_id. user_id=%s, old_voice_id=%s",
+                user_id,
+                voice_id,
+            )
+            voice_id = voice_service.recreate_voice_id(user_id, voice_sample_path)
+            audio_stream = voice_service.stream_speech(translated_text, voice_id)
+            audio_bytes = _collect_audio_bytes(audio_stream)
         logger.info(
-            "TTS start: user_id=%s, voice_id=%s, source_len=%d, translated_len=%d, back_translated_len=%d",
+            "TTS completed: user_id=%s, voice_id=%s, source_len=%d, translated_len=%d, back_translated_len=%d, audio_bytes=%d",
             user_id,
             voice_id,
             len(source_text),
             len(translated_text),
             len(back_translated_text) if back_translated_text else 0,
+            len(audio_bytes),
         )
 
         # 응답 헤더에 메타데이터 포함 (URL Encoding 필수)
@@ -83,11 +112,7 @@ def process_voice_translation(
             "X-Voice-ID": voice_id
         }
 
-        return StreamingResponse(
-            audio_stream, 
-            media_type="audio/mpeg",
-            headers=headers
-        )
+        return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
 
     except HTTPException:
         raise
@@ -130,10 +155,31 @@ def process_text_to_my_voice(
         len(text),
     )
 
-    audio_stream = voice_service.stream_speech(text, voice_id)
+    try:
+        audio_stream = voice_service.stream_speech(text, voice_id)
+        audio_bytes = _collect_audio_bytes(audio_stream)
+    except voice_service.VoiceNotFoundError:
+        logger.warning(
+            "Stale voice_id detected on /text. Clearing stored voice_id. user_id=%s, old_voice_id=%s",
+            user_id,
+            voice_id,
+        )
+        voice_service.delete_voice_id_for_user(user_id)
+        raise HTTPException(
+            status_code=409,
+            detail="등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
+        )
     headers = {
         "X-Source-Text": urllib.parse.quote(text),
         "X-Voice-ID": voice_id,
     }
 
-    return StreamingResponse(audio_stream, media_type="audio/mpeg", headers=headers)
+    logger.info(
+        "Text TTS completed: user_id=%s, voice_id=%s, text_len=%d, audio_bytes=%d",
+        user_id,
+        voice_id,
+        len(text),
+        len(audio_bytes),
+    )
+
+    return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)

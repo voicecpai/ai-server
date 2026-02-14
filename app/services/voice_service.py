@@ -3,6 +3,7 @@ import os
 import threading
 import uuid
 import logging
+import json
 
 import requests
 
@@ -12,9 +13,23 @@ from app.services import voice_store
 VOICE_DB_LOCK = threading.Lock()
 logger = logging.getLogger(__name__)
 
+VOICE_NOT_FOUND_STATUS = "voice_not_found"
+
+
+class VoiceNotFoundError(Exception):
+    pass
+
+
+class TTSServiceError(Exception):
+    pass
+
 
 def get_voice_id_for_user(user_id: str) -> str | None:
     return voice_store.get_voice_id(user_id)
+
+
+def delete_voice_id_for_user(user_id: str) -> None:
+    voice_store.delete_voice_id(user_id)
 
 
 # Clone
@@ -24,26 +39,60 @@ def get_or_create_voice_id(user_id: str, audio_path: str) -> str:
         if existing_voice_id:
             return existing_voice_id
 
-        headers = {"xi-api-key": settings.ELEVENLABS_API_KEY}
-        url = "https://api.elevenlabs.io/v1/voices/add"
-        voice_name = f"User_{user_id}_{uuid.uuid4().hex[:4]}"
+        return _clone_voice_and_persist(user_id, audio_path)
 
-        with open(audio_path, "rb") as f:
-            files = {"files": (os.path.basename(audio_path), f, "audio/wav")}
-            data = {"name": voice_name, "description": "FastAPI Auto Clone"}
-            response = requests.post(
-                url, headers=headers, data=data, files=files, timeout=(10, 120)
-            )
 
-        if response.status_code != 200:
-            raise Exception(f"Voice Cloning Failed: {response.text}")
+def recreate_voice_id(user_id: str, audio_path: str) -> str:
+    with VOICE_DB_LOCK:
+        voice_store.delete_voice_id(user_id)
+        return _clone_voice_and_persist(user_id, audio_path)
 
-        voice_id = response.json().get("voice_id")
-        if not voice_id:
-            raise Exception(f"Voice Cloning Failed: invalid response {response.text}")
 
-        voice_store.upsert_voice_id(user_id, voice_id)
-        return voice_id
+def _clone_voice_and_persist(user_id: str, audio_path: str) -> str:
+    headers = {"xi-api-key": settings.ELEVENLABS_API_KEY}
+    url = "https://api.elevenlabs.io/v1/voices/add"
+    voice_name = f"User_{user_id}_{uuid.uuid4().hex[:4]}"
+
+    with open(audio_path, "rb") as f:
+        files = {"files": (os.path.basename(audio_path), f, "audio/wav")}
+        data = {"name": voice_name, "description": "FastAPI Auto Clone"}
+        response = requests.post(
+            url, headers=headers, data=data, files=files, timeout=(10, 120)
+        )
+
+    if response.status_code != 200:
+        raise Exception(f"Voice Cloning Failed: {response.text}")
+
+    voice_id = response.json().get("voice_id")
+    if not voice_id:
+        raise Exception(f"Voice Cloning Failed: invalid response {response.text}")
+
+    voice_store.upsert_voice_id(user_id, voice_id)
+    return voice_id
+
+
+def _is_voice_not_found_response(response: requests.Response) -> bool:
+    try:
+        payload = response.json()
+    except ValueError:
+        return VOICE_NOT_FOUND_STATUS in (response.text or "")
+
+    detail = payload.get("detail")
+    if isinstance(detail, dict):
+        status = detail.get("status")
+        return status == VOICE_NOT_FOUND_STATUS
+    if isinstance(detail, str):
+        return VOICE_NOT_FOUND_STATUS in detail
+    return False
+
+
+def _extract_tts_error_message(response: requests.Response) -> str:
+    raw = response.text or ""
+    try:
+        parsed = json.loads(raw)
+        return json.dumps(parsed, ensure_ascii=False)
+    except Exception:
+        return raw
 
 
 # TTS
@@ -65,7 +114,10 @@ def stream_speech(text: str, voice_id: str):
         url, headers=headers, json=payload, stream=True, timeout=(10, 300)
     ) as response:
         if response.status_code != 200:
-            raise Exception(f"TTS Error: {response.text}")
+            error_message = _extract_tts_error_message(response)
+            if _is_voice_not_found_response(response):
+                raise VoiceNotFoundError(f"TTS Error: {error_message}")
+            raise TTSServiceError(f"TTS Error: {error_message}")
 
         logger.info(
             "ElevenLabs TTS response: status=%s, content-type=%s, content-length=%s",
@@ -77,7 +129,7 @@ def stream_speech(text: str, voice_id: str):
         chunk_iter = response.iter_content(chunk_size=1024)
         first_chunk = next((chunk for chunk in chunk_iter if chunk), None)
         if not first_chunk:
-            raise Exception("TTS Error: empty audio stream from ElevenLabs")
+            raise TTSServiceError("TTS Error: empty audio stream from ElevenLabs")
 
         total_bytes = len(first_chunk)
         yield first_chunk

@@ -107,3 +107,14 @@ def upsert_voice_id(user_id: str, voice_id: str) -> None:
             (user_id, voice_id),
         )
         conn.commit()
+
+
+def delete_voice_id(user_id: str) -> None:
+    init_voice_store()
+
+    with _connect() as conn:
+        conn.execute(
+            f"DELETE FROM {TABLE_NAME} WHERE user_id = ?",
+            (user_id,),
+        )
+        conn.commit()

@@ -22,6 +22,11 @@ class TextToSpeechRequest(BaseModel):
     text: str
 
 
+class TextTranslateToSpeechRequest(BaseModel):
+    text: str
+    target_lang: str
+
+
 def _collect_audio_bytes(audio_stream) -> bytes:
     try:
         audio_bytes = b"".join(chunk for chunk in audio_stream if chunk)
@@ -75,8 +80,16 @@ def process_voice_translation(
             raise HTTPException(status_code=400, detail="음성을 인식할 수 없습니다.")
 
         # 4. Translation (GPT)
-        translated_text = translation_service.translate_text(source_text, target_lang)
-        back_translated_text = translation_service.back_translate_text_to_korean(translated_text)
+        try:
+            translated_text = translation_service.translate_text(source_text, target_lang)
+            back_translated_text = translation_service.back_translate_text_to_korean(translated_text)
+        except Exception as e:
+            logger.exception(
+                "Translation failed on /process: user_id=%s, target_lang=%s",
+                user_id,
+                target_lang,
+            )
+            raise HTTPException(status_code=502, detail=f"번역 실패: {e}")
 
         # 5. Voice Cloning (ElevenLabs) - 기존 ID 재사용 or 생성
         voice_id = voice_service.get_or_create_voice_id(user_id, voice_sample_path)
@@ -179,6 +192,82 @@ def process_text_to_my_voice(
         user_id,
         voice_id,
         len(text),
+        len(audio_bytes),
+    )
+
+    return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
+
+
+@router.post("/text/translate")
+def process_text_translate_to_my_voice(
+    payload: TextTranslateToSpeechRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    user_id = current_user["id"]
+    text = payload.text.strip() if payload.text else ""
+    target_lang = payload.target_lang.strip() if payload.target_lang else ""
+
+    if not text:
+        raise HTTPException(status_code=400, detail="text 값이 비어 있습니다.")
+    if not target_lang:
+        raise HTTPException(status_code=400, detail="target_lang 값이 비어 있습니다.")
+
+    voice_id = voice_service.get_voice_id_for_user(user_id)
+    if not voice_id:
+        raise HTTPException(
+            status_code=409,
+            detail="등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
+        )
+
+    try:
+        translated_text = translation_service.translate_text(text, target_lang)
+        back_translated_text = translation_service.back_translate_text_to_korean(translated_text)
+    except Exception as e:
+        logger.exception(
+            "Translation failed on /text/translate: user_id=%s, target_lang=%s",
+            user_id,
+            target_lang,
+        )
+        raise HTTPException(status_code=502, detail=f"번역 실패: {e}")
+
+    logger.info(
+        "Text translate TTS start: user_id=%s, voice_id=%s, text_len=%d, target_lang=%s, translated_len=%d",
+        user_id,
+        voice_id,
+        len(text),
+        target_lang,
+        len(translated_text),
+    )
+
+    try:
+        audio_stream = voice_service.stream_speech(translated_text, voice_id)
+        audio_bytes = _collect_audio_bytes(audio_stream)
+    except voice_service.VoiceNotFoundError:
+        logger.warning(
+            "Stale voice_id detected on /text/translate. Clearing stored voice_id. user_id=%s, old_voice_id=%s",
+            user_id,
+            voice_id,
+        )
+        voice_service.delete_voice_id_for_user(user_id)
+        raise HTTPException(
+            status_code=409,
+            detail="등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
+        )
+
+    headers = {
+        "X-Source-Text": urllib.parse.quote(text),
+        "X-Translated-Text": urllib.parse.quote(translated_text),
+        "X-Back-Translated-Text": urllib.parse.quote(back_translated_text) if back_translated_text else "",
+        "X-Voice-ID": voice_id,
+    }
+
+    logger.info(
+        "Text translate TTS completed: user_id=%s, voice_id=%s, text_len=%d, target_lang=%s, translated_len=%d, audio_bytes=%d",
+        user_id,
+        voice_id,
+        len(text),
+        target_lang,
+        len(translated_text),
         len(audio_bytes),
     )
 

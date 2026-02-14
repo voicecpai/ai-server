@@ -1,7 +1,5 @@
 # ElevenLabs Cloning
-import json
 import os
-import tempfile
 import threading
 import uuid
 import logging
@@ -9,44 +7,22 @@ import logging
 import requests
 
 from app.core.config import settings
+from app.services import voice_store
 
-VOICE_DB_FILE = os.path.join(settings.UPLOAD_DIR, "user_voice_map.json")
 VOICE_DB_LOCK = threading.Lock()
 logger = logging.getLogger(__name__)
 
 
-def _load_voice_db():
-    if not os.path.exists(VOICE_DB_FILE):
-        return {}
-
-    try:
-        with open(VOICE_DB_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
-def _save_voice_db(data):
-    os.makedirs(os.path.dirname(VOICE_DB_FILE), exist_ok=True)
-
-    with tempfile.NamedTemporaryFile(
-        "w",
-        delete=False,
-        encoding="utf-8",
-        dir=os.path.dirname(VOICE_DB_FILE),
-    ) as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        temp_name = f.name
-
-    os.replace(temp_name, VOICE_DB_FILE)
+def get_voice_id_for_user(user_id: str) -> str | None:
+    return voice_store.get_voice_id(user_id)
 
 
 # Clone
 def get_or_create_voice_id(user_id: str, audio_path: str) -> str:
     with VOICE_DB_LOCK:
-        db = _load_voice_db()
-        if user_id in db:
-            return db[user_id]
+        existing_voice_id = voice_store.get_voice_id(user_id)
+        if existing_voice_id:
+            return existing_voice_id
 
         headers = {"xi-api-key": settings.ELEVENLABS_API_KEY}
         url = "https://api.elevenlabs.io/v1/voices/add"
@@ -66,8 +42,7 @@ def get_or_create_voice_id(user_id: str, audio_path: str) -> str:
         if not voice_id:
             raise Exception(f"Voice Cloning Failed: invalid response {response.text}")
 
-        db[user_id] = voice_id
-        _save_voice_db(db)
+        voice_store.upsert_voice_id(user_id, voice_id)
         return voice_id
 
 

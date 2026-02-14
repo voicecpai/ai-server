@@ -55,6 +55,23 @@ FastAPI 기반의 오디오 처리 서버입니다.
   - `X-Translated-Text`: 번역 텍스트(URL 인코딩)
   - `X-Voice-ID`: ElevenLabs voice ID
 
+### Text To My Voice
+- `POST /api/v1/voice/text`
+- `Authorization: Bearer <JWT>`
+- `Content-Type: application/json`
+
+요청 바디:
+```json
+{
+  "text": "원하는 문장을 입력하세요."
+}
+```
+
+동작:
+1. JWT의 `sub`(user id)로 voice_id 조회
+2. voice_id가 있으면 ElevenLabs TTS 스트리밍 반환
+3. voice_id가 없으면 `409` 반환 (먼저 `/process`로 등록 필요)
+
 ## Project Structure
 ```text
 app/
@@ -95,4 +112,5 @@ poetry run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ## Notes
 - JWT secret은 토큰 발급 서버(Spring 등)와 동일해야 합니다.
 - 업로드 파일은 `uploads/` 디렉터리에 저장됩니다.
-- ElevenLabs voice ID 매핑은 `user_voice_map.json`에 저장됩니다.
+- ElevenLabs voice ID 매핑은 `uploads/voice_map.db`(SQLite)에 저장됩니다.
+- 구버전 `uploads/user_voice_map.json`이 있으면 서버 시작 후 최초 조회 시 자동 마이그레이션됩니다.

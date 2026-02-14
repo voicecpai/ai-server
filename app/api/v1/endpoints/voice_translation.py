@@ -8,6 +8,7 @@ import urllib.parse
 import logging
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.security import get_current_user
@@ -15,6 +16,11 @@ from app.services import audio_service, stt_service, translation_service, voice_
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+class TextToSpeechRequest(BaseModel):
+    text: str
+
 
 @router.post("/process")
 def process_voice_translation(
@@ -97,3 +103,37 @@ def process_voice_translation(
                 os.remove(wav_path)
         except Exception:
             logger.warning("Temporary file cleanup failed", exc_info=True)
+
+
+@router.post("/text")
+def process_text_to_my_voice(
+    payload: TextToSpeechRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    user_id = current_user["id"]
+    text = payload.text.strip()
+
+    if not text:
+        raise HTTPException(status_code=400, detail="text 값이 비어 있습니다.")
+
+    voice_id = voice_service.get_voice_id_for_user(user_id)
+    if not voice_id:
+        raise HTTPException(
+            status_code=409,
+            detail="등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
+        )
+
+    logger.info(
+        "Text TTS start: user_id=%s, voice_id=%s, text_len=%d",
+        user_id,
+        voice_id,
+        len(text),
+    )
+
+    audio_stream = voice_service.stream_speech(text, voice_id)
+    headers = {
+        "X-Source-Text": urllib.parse.quote(text),
+        "X-Voice-ID": voice_id,
+    }
+
+    return StreamingResponse(audio_stream, media_type="audio/mpeg", headers=headers)

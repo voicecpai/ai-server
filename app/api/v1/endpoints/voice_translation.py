@@ -4,6 +4,7 @@
 import os
 import uuid
 import shutil
+import json
 import urllib.parse
 import logging
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
@@ -25,6 +26,8 @@ class TextToSpeechRequest(BaseModel):
 class TextTranslateToSpeechRequest(BaseModel):
     text: str
     target_lang: str
+    domain: str | None = None
+    glossary: list[dict] | None = None
 
 
 def _collect_audio_bytes(audio_stream) -> bytes:
@@ -44,9 +47,26 @@ def _collect_audio_bytes(audio_stream) -> bytes:
     return audio_bytes
 
 
+def _parse_glossary_json(glossary_json: str | None) -> list[dict]:
+    if not glossary_json:
+        return []
+
+    try:
+        parsed = json.loads(glossary_json)
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=400, detail=f"glossary_json 파싱 실패: {e}")
+
+    if not isinstance(parsed, list):
+        raise HTTPException(status_code=400, detail="glossary_json은 배열 형식이어야 합니다.")
+
+    return [item for item in parsed if isinstance(item, dict)]
+
+
 @router.post("/process")
 def process_voice_translation(
     target_lang: str = Form(...),
+    domain: str | None = Form(default=None),
+    glossary_json: str | None = Form(default=None),
     audio: UploadFile = File(...),
     current_user: dict = Depends(get_current_user) # Spring JWT 검증
 ):
@@ -81,13 +101,20 @@ def process_voice_translation(
 
         # 4. Translation (GPT)
         try:
-            translated_text = translation_service.translate_text(source_text, target_lang)
+            glossary_terms = _parse_glossary_json(glossary_json)
+            translated_text = translation_service.translate_text(
+                source_text,
+                target_lang,
+                domain=domain,
+                glossary_terms=glossary_terms,
+            )
             back_translated_text = translation_service.back_translate_text_to_korean(translated_text)
         except Exception as e:
             logger.exception(
-                "Translation failed on /process: user_id=%s, target_lang=%s",
+                "Translation failed on /process: user_id=%s, target_lang=%s, domain=%s",
                 user_id,
                 target_lang,
+                domain,
             )
             raise HTTPException(status_code=502, detail=f"번역 실패: {e}")
 
@@ -232,13 +259,20 @@ def process_text_translate_to_my_voice(
         )
 
     try:
-        translated_text = translation_service.translate_text(text, target_lang)
+        glossary_terms = payload.glossary or []
+        translated_text = translation_service.translate_text(
+            text,
+            target_lang,
+            domain=payload.domain,
+            glossary_terms=glossary_terms,
+        )
         back_translated_text = translation_service.back_translate_text_to_korean(translated_text)
     except Exception as e:
         logger.exception(
-            "Translation failed on /text/translate: user_id=%s, target_lang=%s",
+            "Translation failed on /text/translate: user_id=%s, target_lang=%s, domain=%s",
             user_id,
             target_lang,
+            payload.domain,
         )
         raise HTTPException(status_code=502, detail=f"번역 실패: {e}")
 

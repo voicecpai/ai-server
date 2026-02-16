@@ -14,6 +14,7 @@ VOICE_DB_LOCK = threading.Lock()
 logger = logging.getLogger(__name__)
 
 VOICE_NOT_FOUND_STATUS = "voice_not_found"
+VOICE_LIMIT_REACHED_STATUS = "voice_limit_reached"
 
 
 class VoiceNotFoundError(Exception):
@@ -21,6 +22,10 @@ class VoiceNotFoundError(Exception):
 
 
 class TTSServiceError(Exception):
+    pass
+
+
+class VoiceLimitReachedError(Exception):
     pass
 
 
@@ -61,7 +66,11 @@ def _clone_voice_and_persist(user_id: str, audio_path: str) -> str:
         )
 
     if response.status_code != 200:
-        raise Exception(f"Voice Cloning Failed: {response.text}")
+        status, detail_message = _extract_detail_status_and_message(response)
+        raw_message = _extract_tts_error_message(response)
+        if status == VOICE_LIMIT_REACHED_STATUS:
+            raise VoiceLimitReachedError(detail_message or raw_message)
+        raise Exception(f"Voice Cloning Failed: {raw_message}")
 
     voice_id = response.json().get("voice_id")
     if not voice_id:
@@ -84,6 +93,22 @@ def _is_voice_not_found_response(response: requests.Response) -> bool:
     if isinstance(detail, str):
         return VOICE_NOT_FOUND_STATUS in detail
     return False
+
+
+def _extract_detail_status_and_message(response: requests.Response) -> tuple[str | None, str | None]:
+    try:
+        payload = response.json()
+    except ValueError:
+        return None, None
+
+    detail = payload.get("detail")
+    if isinstance(detail, dict):
+        status = detail.get("status")
+        message = detail.get("message")
+        return status, message
+    if isinstance(detail, str):
+        return None, detail
+    return None, None
 
 
 def _extract_tts_error_message(response: requests.Response) -> str:

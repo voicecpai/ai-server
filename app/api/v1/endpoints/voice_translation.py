@@ -92,7 +92,13 @@ def process_voice_translation(
             raise HTTPException(status_code=502, detail=f"번역 실패: {e}")
 
         # 5. Voice Cloning (ElevenLabs) - 기존 ID 재사용 or 생성
-        voice_id = voice_service.get_or_create_voice_id(user_id, voice_sample_path)
+        try:
+            voice_id = voice_service.get_or_create_voice_id(user_id, voice_sample_path)
+        except voice_service.VoiceLimitReachedError as e:
+            raise HTTPException(
+                status_code=409,
+                detail=f"커스텀 목소리 한도(10개)를 초과했습니다. ElevenLabs에서 기존 목소리를 삭제하거나 요금제를 업그레이드하세요. ({e})",
+            )
 
         # 6. TTS
         try:
@@ -104,7 +110,13 @@ def process_voice_translation(
                 user_id,
                 voice_id,
             )
-            voice_id = voice_service.recreate_voice_id(user_id, voice_sample_path)
+            try:
+                voice_id = voice_service.recreate_voice_id(user_id, voice_sample_path)
+            except voice_service.VoiceLimitReachedError as e:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"커스텀 목소리 한도(10개)를 초과했습니다. ElevenLabs에서 기존 목소리를 삭제하거나 요금제를 업그레이드하세요. ({e})",
+                )
             audio_stream = voice_service.stream_speech(translated_text, voice_id)
             audio_bytes = _collect_audio_bytes(audio_stream)
         logger.info(

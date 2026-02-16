@@ -69,3 +69,6 @@ uploads/user_voice_map.json
 uploads/voice_map.db
 uploads/voice_map.db-*
 user_voice_map.json
+uploads/
+*.json
+*.db

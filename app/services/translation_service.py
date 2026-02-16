@@ -6,8 +6,43 @@ from app.core.config import settings
 client = OpenAI(api_key=settings.OPENAI_API_KEY)
 logger = logging.getLogger(__name__)
 
-def translate_text(text: str, target_lang: str) -> str:
-    system_prompt = f"너는 전문 통역사야. 다음 문장을 {target_lang}로 자연스럽게 번역해줘. 부가 설명 없이 번역된 문장만 출력해."
+def _build_glossary_prompt(glossary_terms: list[dict]) -> str:
+    if not glossary_terms:
+        return ""
+
+    rules: list[str] = []
+    for term in glossary_terms:
+        source_term = str(term.get("sourceTerm", "")).strip()
+        target_term = str(term.get("targetTerm", "")).strip()
+        if not source_term or not target_term:
+            continue
+        rules.append(f"- {source_term} => {target_term}")
+
+    if not rules:
+        return ""
+
+    return (
+        "다음 용어집 매핑은 반드시 우선 적용해. "
+        "동일/유사 개념이 나오면 아래 표기를 최대한 그대로 사용해.\n"
+        + "\n".join(rules)
+    )
+
+
+def translate_text(
+    text: str,
+    target_lang: str,
+    domain: str | None = None,
+    glossary_terms: list[dict] | None = None,
+) -> str:
+    domain_clause = f" 도메인은 {domain}야." if domain else ""
+    glossary_clause = _build_glossary_prompt(glossary_terms or [])
+    system_prompt = (
+        f"너는 전문 통역사야.{domain_clause} "
+        f"다음 문장을 {target_lang}로 자연스럽게 번역해줘. "
+        "부가 설명 없이 번역된 문장만 출력해."
+    )
+    if glossary_clause:
+        system_prompt += "\n" + glossary_clause
     
     try:
         response = client.chat.completions.create(

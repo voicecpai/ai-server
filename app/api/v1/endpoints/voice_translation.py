@@ -96,6 +96,9 @@ def _build_process_http_response(result: dict) -> Response:
         "X-Back-Translated-Text": urllib.parse.quote(back_translated_text) if back_translated_text else "",
         "X-Voice-ID": voice_id,
     }
+    detected_source_language = result.get("detected_source_language")
+    if detected_source_language:
+        headers["X-Detected-Source-Language"] = detected_source_language
 
     return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
 

@@ -30,6 +30,7 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             "user_id": "user-123",
             "voice_id": "voice-abc",
             "source_text": "안녕하세요",
+            "detected_source_language": "ko",
             "translated_text": "Hello",
             "back_translated_text": "안녕하세요",
             "audio_bytes": b"mp3-bytes",
@@ -37,6 +38,7 @@ class VoiceProcessEndpointTests(unittest.TestCase):
                 "X-Source-Text": "%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94",
                 "X-Translated-Text": "Hello",
                 "X-Back-Translated-Text": "%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94",
+                "X-Detected-Source-Language": "ko",
                 "X-Voice-ID": "voice-abc",
             },
         }
@@ -56,6 +58,7 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         self.assertEqual(response.content, b"mp3-bytes")
         self.assertEqual(response.headers["content-type"], "audio/mpeg")
         self.assertEqual(response.headers["x-voice-id"], "voice-abc")
+        self.assertEqual(response.headers["x-detected-source-language"], "ko")
         self.assertFalse(os.path.exists(temp_path))
         workflow_mock.assert_called_once()
 

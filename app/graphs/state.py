@@ -20,6 +20,7 @@ class VoiceWorkflowState(TypedDict, total=False):
     voice_sample_path: str | None
 
     source_text: str
+    detected_source_language: str | None
     translated_text: str
     back_translated_text: str
 

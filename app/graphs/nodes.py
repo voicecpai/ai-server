@@ -108,16 +108,18 @@ def transcribe_audio(state: VoiceWorkflowState) -> VoiceWorkflowState:
         raise InputValidationError("voice_sample_path 값이 필요합니다.")
 
     try:
-        source_text = stt_service.transcribe_audio(voice_sample_path).strip()
+        transcription_result = stt_service.transcribe_audio(voice_sample_path)
     except Exception as exc:
         raise STTWorkflowError(f"음성 인식 실패: {exc}") from exc
 
+    source_text = transcription_result.text.strip()
     if not source_text:
         raise InputValidationError("음성을 인식할 수 없습니다.")
 
     return {
         "voice_sample_path": voice_sample_path,
         "source_text": source_text,
+        "detected_source_language": transcription_result.detected_language,
     }
 
 
@@ -253,6 +255,8 @@ def finalize_response_metadata(state: VoiceWorkflowState) -> VoiceWorkflowState:
         "X-Back-Translated-Text": urllib.parse.quote(state.get("back_translated_text", "")),
         "X-Voice-ID": state["voice_id"] or "",
     }
+    if state.get("detected_source_language"):
+        headers["X-Detected-Source-Language"] = state["detected_source_language"]
 
     return {
         "response_headers": headers,

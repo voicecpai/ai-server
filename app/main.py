@@ -20,6 +20,7 @@ app.add_middleware(
         "X-Source-Text",
         "X-Translated-Text",
         "X-Back-Translated-Text",
+        "X-Detected-Source-Language",
         "X-Voice-ID",
         "Content-Type",
     ],

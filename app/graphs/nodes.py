@@ -15,6 +15,16 @@ from app.graphs.state import VoiceWorkflowState
 from app.services import audio_service, stt_service, translation_service, voice_service
 
 
+# 사용자에게 그대로 보여줄 ElevenLabs 보이스 한도 메시지를 만든다.
+def _voice_limit_detail(exc: Exception) -> str:
+    return (
+        "커스텀 목소리 한도(5개)를 초과했습니다. "
+        "ElevenLabs에서 기존 목소리를 삭제하거나 요금제를 업그레이드하세요. "
+        f"({exc})"
+    )
+
+
+# /process 요청에서 필수 상태와 기본 플래그를 초기화한다.
 def initialize_process_request(state: VoiceWorkflowState) -> VoiceWorkflowState:
     if not state.get("user_id"):
         raise InputValidationError("user_id 값이 필요합니다.")
@@ -35,6 +45,7 @@ def initialize_process_request(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# 업로드된 오디오 확장자를 보고 변환 필요 여부를 결정한다.
 def detect_audio_format(state: VoiceWorkflowState) -> VoiceWorkflowState:
     temp_path = state["temp_path"]
     original_ext = (state.get("original_ext") or os.path.splitext(temp_path)[1]).lower() or ".webm"
@@ -47,6 +58,7 @@ def detect_audio_format(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# WebM 입력을 Whisper/voice clone에 맞는 WAV로 변환한다.
 def convert_audio_if_needed(state: VoiceWorkflowState) -> VoiceWorkflowState:
     try:
         wav_path = audio_service.convert_webm_to_wav(state["temp_path"])
@@ -59,6 +71,7 @@ def convert_audio_if_needed(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# 음성 샘플에서 원문 텍스트를 추출한다.
 def transcribe_audio(state: VoiceWorkflowState) -> VoiceWorkflowState:
     voice_sample_path = state.get("voice_sample_path") or state.get("temp_path")
     if not voice_sample_path:
@@ -78,6 +91,7 @@ def transcribe_audio(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# 추출된 원문을 대상 언어로 번역한다.
 def translate_text(state: VoiceWorkflowState) -> VoiceWorkflowState:
     try:
         translated_text = translation_service.translate_text(
@@ -94,6 +108,7 @@ def translate_text(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# 번역 결과를 한국어로 다시 옮겨 품질 확인용 텍스트를 남긴다.
 def back_translate_text(state: VoiceWorkflowState) -> VoiceWorkflowState:
     try:
         back_translated_text = translation_service.back_translate_text_to_korean(
@@ -107,6 +122,7 @@ def back_translate_text(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# 사용자별 저장 voice_id를 조회하고 cloning 필요 여부를 기록한다.
 def resolve_voice_id(state: VoiceWorkflowState) -> VoiceWorkflowState:
     voice_id = voice_service.get_voice_id_for_user(state["user_id"])
     return {
@@ -116,6 +132,7 @@ def resolve_voice_id(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# 등록된 voice가 없을 때 ElevenLabs 커스텀 보이스를 생성한다.
 def clone_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
     voice_sample_path = state.get("voice_sample_path")
     if not voice_sample_path:
@@ -124,7 +141,7 @@ def clone_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
     try:
         voice_id = voice_service.get_or_create_voice_id(state["user_id"], voice_sample_path)
     except voice_service.VoiceLimitReachedError as exc:
-        raise VoiceLimitWorkflowError(str(exc)) from exc
+        raise VoiceLimitWorkflowError(_voice_limit_detail(exc)) from exc
     except Exception as exc:
         raise TTSWorkflowError(f"voice cloning 실패: {exc}") from exc
 
@@ -135,6 +152,7 @@ def clone_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# 번역된 텍스트를 현재 voice_id로 음성 합성한다.
 def synthesize_speech(state: VoiceWorkflowState) -> VoiceWorkflowState:
     voice_id = state.get("voice_id")
     if not voice_id:
@@ -162,6 +180,7 @@ def synthesize_speech(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# stale voice로 판단되면 저장 voice_id를 재생성한다.
 def recreate_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
     voice_sample_path = state.get("voice_sample_path")
     if not voice_sample_path:
@@ -170,7 +189,7 @@ def recreate_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
     try:
         voice_id = voice_service.recreate_voice_id(state["user_id"], voice_sample_path)
     except voice_service.VoiceLimitReachedError as exc:
-        raise VoiceLimitWorkflowError(str(exc)) from exc
+        raise VoiceLimitWorkflowError(_voice_limit_detail(exc)) from exc
     except Exception as exc:
         raise TTSWorkflowError(f"voice 재생성 실패: {exc}") from exc
 
@@ -181,6 +200,7 @@ def recreate_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# endpoint 응답에 필요한 헤더와 완료 상태를 정리한다.
 def finalize_response_metadata(state: VoiceWorkflowState) -> VoiceWorkflowState:
     headers = {
         "X-Source-Text": urllib.parse.quote(state["source_text"]),
@@ -195,6 +215,7 @@ def finalize_response_metadata(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# workflow 중 생성된 임시 오디오 파일을 정리한다.
 def cleanup_temp_files(state: VoiceWorkflowState) -> VoiceWorkflowState:
     for path_key in ("temp_path", "wav_path"):
         path = state.get(path_key)
@@ -203,6 +224,7 @@ def cleanup_temp_files(state: VoiceWorkflowState) -> VoiceWorkflowState:
     return {}
 
 
+# ElevenLabs 스트림 제너레이터를 최종 응답 바이트로 합친다.
 def _collect_audio_bytes(audio_stream) -> bytes:
     try:
         return b"".join(chunk for chunk in audio_stream if chunk)

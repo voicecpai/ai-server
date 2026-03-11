@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 # ElevenLabs Cloning
 import os
 import threading

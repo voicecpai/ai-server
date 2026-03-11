@@ -23,6 +23,7 @@ from app.graphs.routing import (
 from app.graphs.state import VoiceWorkflowState
 
 
+# /process 요청의 상태 전이와 복구 경로를 LangGraph로 조립한다.
 def build_voice_process_graph():
     graph = StateGraph(VoiceWorkflowState)
 

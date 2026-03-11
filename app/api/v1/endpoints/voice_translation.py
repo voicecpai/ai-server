@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 # Voice Translation API
 # Controller 기능
 
@@ -13,7 +15,9 @@ from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.security import get_current_user
-from app.services import audio_service, stt_service, translation_service, voice_service
+from app.graphs.errors import get_status_code_for_error_code
+from app.graphs.runner import run_voice_process_workflow
+from app.services import translation_service, voice_service
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -62,6 +66,56 @@ def _parse_glossary_json(glossary_json: str | None) -> list[dict]:
     return [item for item in parsed if isinstance(item, dict)]
 
 
+# graph 실행 결과를 FastAPI 오디오 응답 또는 HTTP 에러로 변환한다.
+def _build_process_http_response(result: dict) -> Response:
+    if result.get("status") != "completed":
+        raise HTTPException(
+            status_code=get_status_code_for_error_code(result.get("error_code")),
+            detail=result.get("error_message") or "요청 처리에 실패했습니다.",
+        )
+
+    source_text = result.get("source_text", "")
+    translated_text = result.get("translated_text", "")
+    back_translated_text = result.get("back_translated_text", "")
+    voice_id = result.get("voice_id", "")
+    audio_bytes = result.get("audio_bytes", b"")
+
+    logger.info(
+        "TTS completed: user_id=%s, voice_id=%s, source_len=%d, translated_len=%d, back_translated_len=%d, audio_bytes=%d",
+        result.get("user_id"),
+        voice_id,
+        len(source_text),
+        len(translated_text),
+        len(back_translated_text) if back_translated_text else 0,
+        len(audio_bytes),
+    )
+
+    headers = result.get("response_headers") or {
+        "X-Source-Text": urllib.parse.quote(source_text),
+        "X-Translated-Text": urllib.parse.quote(translated_text),
+        "X-Back-Translated-Text": urllib.parse.quote(back_translated_text) if back_translated_text else "",
+        "X-Voice-ID": voice_id,
+    }
+
+    return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
+
+
+# endpoint 레벨에서 temp 파일/WAV 파일 정리를 한 번 더 보장한다.
+def _cleanup_process_files(temp_path: str, ext: str) -> None:
+    wav_path = os.path.join(
+        settings.UPLOAD_DIR,
+        f"{os.path.splitext(os.path.basename(temp_path))[0]}.wav",
+    )
+
+    try:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        if ext == ".webm" and os.path.exists(wav_path):
+            os.remove(wav_path)
+    except Exception:
+        logger.warning("Temporary file cleanup failed", exc_info=True)
+
+
 @router.post("/process")
 def process_voice_translation(
     target_lang: str = Form(...),
@@ -75,111 +129,35 @@ def process_voice_translation(
     1. Audio Upload -> 2. STT -> 3. Translate -> 4. Voice Clone -> 5. TTS Stream
     """
     user_id = current_user["id"]
+    glossary_terms = _parse_glossary_json(glossary_json)
 
-    # 1. 파일 임시 저장
     filename = audio.filename or "audio.webm"
     ext = os.path.splitext(filename)[1].lower() or ".webm"
     request_id = uuid.uuid4().hex[:8]
     temp_path = os.path.join(settings.UPLOAD_DIR, f"{user_id}_{request_id}_temp{ext}")
-    wav_path = None
 
     with open(temp_path, "wb") as buffer:
         shutil.copyfileobj(audio.file, buffer)
 
     try:
-        # 2. 오디오 변환 (WebM -> Wav)
-        if ext == ".webm":
-            wav_path = audio_service.convert_webm_to_wav(temp_path)
-            voice_sample_path = wav_path
-        else:
-            voice_sample_path = temp_path
-
-        # 3. STT (Speech to Text)
-        source_text = stt_service.transcribe_audio(voice_sample_path)
-        if not source_text:
-            raise HTTPException(status_code=400, detail="음성을 인식할 수 없습니다.")
-
-        # 4. Translation (GPT)
-        try:
-            glossary_terms = _parse_glossary_json(glossary_json)
-            translated_text = translation_service.translate_text(
-                source_text,
-                target_lang,
-                domain=domain,
-                glossary_terms=glossary_terms,
-            )
-            back_translated_text = translation_service.back_translate_text_to_korean(translated_text)
-        except Exception as e:
-            logger.exception(
-                "Translation failed on /process: user_id=%s, target_lang=%s, domain=%s",
-                user_id,
-                target_lang,
-                domain,
-            )
-            raise HTTPException(status_code=502, detail=f"번역 실패: {e}")
-
-        # 5. Voice Cloning (ElevenLabs) - 기존 ID 재사용 or 생성
-        try:
-            voice_id = voice_service.get_or_create_voice_id(user_id, voice_sample_path)
-        except voice_service.VoiceLimitReachedError as e:
-            raise HTTPException(
-                status_code=409,
-                detail=f"커스텀 목소리 한도(10개)를 초과했습니다. ElevenLabs에서 기존 목소리를 삭제하거나 요금제를 업그레이드하세요. ({e})",
-            )
-
-        # 6. TTS
-        try:
-            audio_stream = voice_service.stream_speech(translated_text, voice_id)
-            audio_bytes = _collect_audio_bytes(audio_stream)
-        except voice_service.VoiceNotFoundError:
-            logger.warning(
-                "Stale voice_id detected on /process. Recreating voice_id. user_id=%s, old_voice_id=%s",
-                user_id,
-                voice_id,
-            )
-            try:
-                voice_id = voice_service.recreate_voice_id(user_id, voice_sample_path)
-            except voice_service.VoiceLimitReachedError as e:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"커스텀 목소리 한도(10개)를 초과했습니다. ElevenLabs에서 기존 목소리를 삭제하거나 요금제를 업그레이드하세요. ({e})",
-                )
-            audio_stream = voice_service.stream_speech(translated_text, voice_id)
-            audio_bytes = _collect_audio_bytes(audio_stream)
-        logger.info(
-            "TTS completed: user_id=%s, voice_id=%s, source_len=%d, translated_len=%d, back_translated_len=%d, audio_bytes=%d",
-            user_id,
-            voice_id,
-            len(source_text),
-            len(translated_text),
-            len(back_translated_text) if back_translated_text else 0,
-            len(audio_bytes),
+        result = run_voice_process_workflow(
+            {
+                "request_id": request_id,
+                "route": "process",
+                "user_id": user_id,
+                "target_lang": target_lang,
+                "domain": domain,
+                "glossary_terms": glossary_terms,
+                "original_filename": filename,
+                "original_ext": ext,
+                "temp_path": temp_path,
+                "should_back_translate": True,
+                "status": "running",
+            }
         )
-
-        # 응답 헤더에 메타데이터 포함 (URL Encoding 필수)
-        headers = {
-            "X-Source-Text": urllib.parse.quote(source_text),
-            "X-Translated-Text": urllib.parse.quote(translated_text),
-            "X-Back-Translated-Text": urllib.parse.quote(back_translated_text) if back_translated_text else "",
-            "X-Voice-ID": voice_id
-        }
-
-        return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception("Error processing voice")
-        raise HTTPException(status_code=500, detail=str(e))
-
+        return _build_process_http_response(result)
     finally:
-        try:
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-            if wav_path and os.path.exists(wav_path):
-                os.remove(wav_path)
-        except Exception:
-            logger.warning("Temporary file cleanup failed", exc_info=True)
+        _cleanup_process_files(temp_path, ext)
 
 
 @router.post("/text")

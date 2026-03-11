@@ -73,4 +73,6 @@ uploads/
 *.json
 *.db
 
+Make*.md
+Langgraph.md
 *.Langgraph.md

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 # GPT 번역 기능
 import logging
 from openai import OpenAI

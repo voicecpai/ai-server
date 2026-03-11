@@ -72,3 +72,5 @@ user_voice_map.json
 uploads/
 *.json
 *.db
+
+*.Langgraph.md

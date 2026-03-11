@@ -7,3 +7,4 @@ pydub
 python-jose
 python-multipart
 faster-whisper
+langgraph

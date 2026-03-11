@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 # Spring JWT 검증
 # Header 방식: Authorization: Bearer <eyJ...>
 # Spring의 secret값과 동일해야 함

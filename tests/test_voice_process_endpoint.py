@@ -35,9 +35,6 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             "back_translated_text": "안녕하세요",
             "audio_bytes": b"mp3-bytes",
             "response_headers": {
-                "X-Source-Text": "%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94",
-                "X-Translated-Text": "Hello",
-                "X-Back-Translated-Text": "%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94",
                 "X-Detected-Source-Language": "ko",
                 "X-Voice-ID": "voice-abc",
             },
@@ -104,9 +101,6 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             "back_translated_text": "안녕하세요",
             "audio_bytes": b"translated-audio",
             "response_headers": {
-                "X-Source-Text": "%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94",
-                "X-Translated-Text": "Hello",
-                "X-Back-Translated-Text": "%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94",
                 "X-Voice-ID": "voice-abc",
             },
         }

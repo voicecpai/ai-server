@@ -90,6 +90,66 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("glossary_json 파싱 실패", response.json()["detail"])
 
+    def test_text_translate_uses_workflow_result(self):
+        workflow_result = {
+            "status": "completed",
+            "user_id": "user-123",
+            "target_lang": "English",
+            "voice_id": "voice-abc",
+            "source_text": "안녕하세요",
+            "translated_text": "Hello",
+            "back_translated_text": "안녕하세요",
+            "audio_bytes": b"translated-audio",
+            "response_headers": {
+                "X-Source-Text": "%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94",
+                "X-Translated-Text": "Hello",
+                "X-Back-Translated-Text": "%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94",
+                "X-Voice-ID": "voice-abc",
+            },
+        }
+
+        with patch(
+            "app.api.v1.endpoints.voice_translation.run_text_translate_workflow",
+            return_value=workflow_result,
+        ) as workflow_mock:
+            response = self.client.post(
+                "/api/v1/voice/text/translate",
+                json={
+                    "text": "안녕하세요",
+                    "target_lang": "English",
+                    "domain": "travel",
+                    "glossary": [{"sourceTerm": "안녕하세요", "targetTerm": "Hello"}],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"translated-audio")
+        self.assertEqual(response.headers["x-voice-id"], "voice-abc")
+        workflow_mock.assert_called_once()
+
+    def test_text_translate_maps_voice_registration_error_to_http_409(self):
+        with patch(
+            "app.api.v1.endpoints.voice_translation.run_text_translate_workflow",
+            return_value={
+                "status": "failed",
+                "error_code": "VOICE_REGISTRATION_REQUIRED",
+                "error_message": "등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
+            },
+        ):
+            response = self.client.post(
+                "/api/v1/voice/text/translate",
+                json={
+                    "text": "안녕하세요",
+                    "target_lang": "English",
+                },
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            response.json()["detail"],
+            "등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

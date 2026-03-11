@@ -47,6 +47,12 @@ class VoiceLimitWorkflowError(WorkflowError):
         super().__init__("VOICE_LIMIT_REACHED", message, 409)
 
 
+## 등록된 voice_id가 없어 다시 음성 등록이 필요한 상황을 나타낸다.
+class VoiceRegistrationRequiredError(WorkflowError):
+    def __init__(self, message: str):
+        super().__init__("VOICE_REGISTRATION_REQUIRED", message, 409)
+
+
 ## TTS 생성 또는 스트림 수신 실패를 구분하기 위한 에러다.
 class TTSWorkflowError(WorkflowError):
     def __init__(self, message: str):
@@ -82,7 +88,7 @@ def build_error_state(state: dict[str, Any], exc: Exception) -> dict[str, Any]:
 def get_status_code_for_error_code(error_code: str | None) -> int:
     if error_code == "INPUT_VALIDATION_ERROR":
         return 400
-    if error_code == "VOICE_LIMIT_REACHED":
+    if error_code in {"VOICE_LIMIT_REACHED", "VOICE_REGISTRATION_REQUIRED"}:
         return 409
     if error_code in {"STT_ERROR", "TRANSLATION_ERROR", "TTS_ERROR"}:
         return 502

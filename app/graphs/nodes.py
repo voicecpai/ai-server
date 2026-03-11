@@ -10,6 +10,7 @@ from app.graphs.errors import (
     TranslationWorkflowError,
     TTSWorkflowError,
     VoiceLimitWorkflowError,
+    VoiceRegistrationRequiredError,
 )
 from app.graphs.state import VoiceWorkflowState
 from app.services import audio_service, stt_service, translation_service, voice_service
@@ -18,7 +19,7 @@ from app.services import audio_service, stt_service, translation_service, voice_
 # 사용자에게 그대로 보여줄 ElevenLabs 보이스 한도 메시지를 만든다.
 def _voice_limit_detail(exc: Exception) -> str:
     return (
-        "커스텀 목소리 한도(5개)를 초과했습니다. "
+        "커스텀 목소리 한도(10개)를 초과했습니다. "
         "ElevenLabs에서 기존 목소리를 삭제하거나 요금제를 업그레이드하세요. "
         f"({exc})"
     )
@@ -42,6 +43,35 @@ def initialize_process_request(state: VoiceWorkflowState) -> VoiceWorkflowState:
         "metrics": state.get("metrics", {}),
         "stale_voice_detected": False,
         "needs_voice_clone": False,
+        "should_recreate_stale_voice": True,
+    }
+
+
+# /text/translate 요청의 필수 입력과 기본 상태를 초기화한다.
+def initialize_text_translate_request(state: VoiceWorkflowState) -> VoiceWorkflowState:
+    input_text = (state.get("input_text") or "").strip()
+    target_lang = (state.get("target_lang") or "").strip()
+
+    if not state.get("user_id"):
+        raise InputValidationError("user_id 값이 필요합니다.")
+    if not input_text:
+        raise InputValidationError("text 값이 비어 있습니다.")
+    if not target_lang:
+        raise InputValidationError("target_lang 값이 비어 있습니다.")
+
+    return {
+        "route": "text_translate",
+        "status": "running",
+        "input_text": input_text,
+        "source_text": input_text,
+        "target_lang": target_lang,
+        "domain": state.get("domain"),
+        "glossary_terms": state.get("glossary_terms", []),
+        "should_back_translate": state.get("should_back_translate", True),
+        "should_recreate_stale_voice": False,
+        "stale_voice_detected": False,
+        "logs": state.get("logs", []),
+        "metrics": state.get("metrics", {}),
     }
 
 
@@ -132,6 +162,21 @@ def resolve_voice_id(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
+# voice_id가 반드시 있어야 하는 흐름에서 사용자 보이스 존재를 강제한다.
+def require_existing_voice_id(state: VoiceWorkflowState) -> VoiceWorkflowState:
+    voice_id = voice_service.get_voice_id_for_user(state["user_id"])
+    if not voice_id:
+        raise VoiceRegistrationRequiredError(
+            "등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요."
+        )
+
+    return {
+        "voice_id": voice_id,
+        "voice_id_source": "cache",
+        "needs_voice_clone": False,
+    }
+
+
 # 등록된 voice가 없을 때 ElevenLabs 커스텀 보이스를 생성한다.
 def clone_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
     voice_sample_path = state.get("voice_sample_path")
@@ -212,6 +257,19 @@ def finalize_response_metadata(state: VoiceWorkflowState) -> VoiceWorkflowState:
     return {
         "response_headers": headers,
         "status": "completed",
+    }
+
+
+# stale voice를 발견한 텍스트 흐름에서 저장된 voice_id를 제거하고 재등록을 유도한다.
+def clear_stale_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
+    if state.get("voice_id"):
+        voice_service.delete_voice_id_for_user(state["user_id"])
+
+    return {
+        "status": "failed",
+        "error_code": "VOICE_REGISTRATION_REQUIRED",
+        "error_message": "등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
+        "stale_voice_detected": False,
     }
 
 

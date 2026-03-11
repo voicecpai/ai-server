@@ -18,4 +18,6 @@ def route_after_voice_lookup(state: VoiceWorkflowState) -> str:
 
 # stale voice 감지 시 voice를 재생성하고 아니면 응답 정리로 이동한다.
 def route_after_tts(state: VoiceWorkflowState) -> str:
-    return "recreate_voice" if state.get("stale_voice_detected") else "finalize_response_metadata"
+    if not state.get("stale_voice_detected"):
+        return "finalize_response_metadata"
+    return "recreate_voice" if state.get("should_recreate_stale_voice") else "clear_stale_voice"

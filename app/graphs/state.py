@@ -33,6 +33,7 @@ class VoiceWorkflowState(TypedDict, total=False):
     should_back_translate: bool
     needs_voice_clone: bool
     stale_voice_detected: bool
+    should_recreate_stale_voice: bool
 
     status: Literal["running", "completed", "failed"]
     error_code: str | None

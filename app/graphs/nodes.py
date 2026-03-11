@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import urllib.parse
 
 from app.graphs.errors import (
     AudioConversionError,
@@ -252,9 +251,6 @@ def recreate_voice(state: VoiceWorkflowState) -> VoiceWorkflowState:
 # endpoint 응답에 필요한 헤더와 완료 상태를 정리한다.
 def finalize_response_metadata(state: VoiceWorkflowState) -> VoiceWorkflowState:
     headers = {
-        "X-Source-Text": urllib.parse.quote(state["source_text"]),
-        "X-Translated-Text": urllib.parse.quote(state["translated_text"]),
-        "X-Back-Translated-Text": urllib.parse.quote(state.get("back_translated_text", "")),
         "X-Voice-ID": state["voice_id"] or "",
     }
     if state.get("detected_source_language"):

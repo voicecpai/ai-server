@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-# Voice Translation API
-# Controller 기능
-
 import os
 import uuid
 import shutil
 import json
-import urllib.parse
 import logging
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
 from fastapi.responses import Response
@@ -91,9 +87,6 @@ def _build_process_http_response(result: dict) -> Response:
     )
 
     headers = result.get("response_headers") or {
-        "X-Source-Text": urllib.parse.quote(source_text),
-        "X-Translated-Text": urllib.parse.quote(translated_text),
-        "X-Back-Translated-Text": urllib.parse.quote(back_translated_text) if back_translated_text else "",
         "X-Voice-ID": voice_id,
     }
     detected_source_language = result.get("detected_source_language")
@@ -128,9 +121,6 @@ def _build_text_translate_http_response(result: dict) -> Response:
     )
 
     headers = result.get("response_headers") or {
-        "X-Source-Text": urllib.parse.quote(source_text),
-        "X-Translated-Text": urllib.parse.quote(translated_text),
-        "X-Back-Translated-Text": urllib.parse.quote(back_translated_text) if back_translated_text else "",
         "X-Voice-ID": voice_id,
     }
 
@@ -237,7 +227,6 @@ def process_text_to_my_voice(
             detail="등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
         )
     headers = {
-        "X-Source-Text": urllib.parse.quote(text),
         "X-Voice-ID": voice_id,
     }
 

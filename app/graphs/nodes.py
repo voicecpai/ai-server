@@ -140,11 +140,13 @@ def translate_text(state: VoiceWorkflowState) -> VoiceWorkflowState:
     }
 
 
-# 번역 결과를 한국어로 다시 옮겨 품질 확인용 텍스트를 남긴다.
+# 번역 결과를 원문 언어로 다시 옮겨 품질 확인용 텍스트를 남긴다.
 def back_translate_text(state: VoiceWorkflowState) -> VoiceWorkflowState:
     try:
-        back_translated_text = translation_service.back_translate_text_to_korean(
-            state["translated_text"]
+        back_translated_text = translation_service.back_translate_text(
+            state["translated_text"],
+            source_text=state.get("source_text", ""),
+            source_language=state.get("detected_source_language"),
         )
     except Exception as exc:
         raise TranslationWorkflowError(f"역번역 실패: {exc}") from exc

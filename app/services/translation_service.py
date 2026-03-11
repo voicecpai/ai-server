@@ -49,6 +49,7 @@ def translate_text(
     try:
         response = client.chat.completions.create(
             model="gpt-4o-mini", # 가성비 모델
+            temperature=0,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": text}
@@ -60,17 +61,31 @@ def translate_text(
         raise RuntimeError(f"번역 실패: {e}")
 
 
-def back_translate_text_to_korean(translated_text: str) -> str:
-    system_prompt = (
-        "너는 번역 전문가야. 다음 문장을 한국어(ko)로 자연스럽게 번역해줘. "
-        "부가 설명 없이 번역된 한국어 문장만 출력해."
-    )
-
-    user_prompt = f"{translated_text}"
+# 번역 결과를 원문 언어로 되돌려 의미 보존 여부를 확인한다.
+def back_translate_text(
+    translated_text: str,
+    source_text: str = "",
+    source_language: str | None = None,
+) -> str:
+    if source_language:
+        system_prompt = (
+            "너는 번역 전문가야. "
+            f"다음 문장을 원문의 언어인 {source_language}로 자연스럽게 다시 번역해줘. "
+            "시스템 설명, 메타 설명, 부가 설명 없이 역번역된 문장만 출력해."
+        )
+        user_prompt = translated_text
+    else:
+        system_prompt = (
+            "너는 번역 전문가야. "
+            "다음 번역문을, 함께 제공된 원문이 사용한 것과 동일한 언어로 자연스럽게 다시 번역해줘. "
+            "시스템 설명, 메타 설명, 부가 설명 없이 역번역된 문장만 출력해."
+        )
+        user_prompt = f"[원문]\n{source_text}\n\n[번역문]\n{translated_text}"
 
     try:
         response = client.chat.completions.create(
             model="gpt-4o-mini",
+            temperature=0,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -78,5 +93,5 @@ def back_translate_text_to_korean(translated_text: str) -> str:
         )
         return response.choices[0].message.content.strip()
     except Exception as e:
-        logger.exception("Back Translation(KO) Error")
+        logger.exception("Back Translation Error")
         return ""

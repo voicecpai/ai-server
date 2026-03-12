@@ -2,6 +2,7 @@ import os
 import unittest
 import uuid
 from unittest.mock import patch
+from urllib.parse import quote
 
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 os.environ.setdefault("ELEVENLABS_API_KEY", "test-elevenlabs-key")
@@ -37,6 +38,9 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             "response_headers": {
                 "X-Detected-Source-Language": "ko",
                 "X-Voice-ID": "voice-abc",
+                "X-Source-Text": quote("안녕하세요", safe=""),
+                "X-Translated-Text": quote("Hello", safe=""),
+                "X-Back-Translated-Text": quote("안녕하세요", safe=""),
             },
         }
 
@@ -56,6 +60,12 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         self.assertEqual(response.headers["content-type"], "audio/mpeg")
         self.assertEqual(response.headers["x-voice-id"], "voice-abc")
         self.assertEqual(response.headers["x-detected-source-language"], "ko")
+        self.assertEqual(response.headers["x-source-text"], quote("안녕하세요", safe=""))
+        self.assertEqual(response.headers["x-translated-text"], quote("Hello", safe=""))
+        self.assertEqual(
+            response.headers["x-back-translated-text"],
+            quote("안녕하세요", safe=""),
+        )
         self.assertFalse(os.path.exists(temp_path))
         workflow_mock.assert_called_once()
 
@@ -102,6 +112,9 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             "audio_bytes": b"translated-audio",
             "response_headers": {
                 "X-Voice-ID": "voice-abc",
+                "X-Source-Text": quote("안녕하세요", safe=""),
+                "X-Translated-Text": quote("Hello", safe=""),
+                "X-Back-Translated-Text": quote("안녕하세요", safe=""),
             },
         }
 
@@ -122,6 +135,12 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b"translated-audio")
         self.assertEqual(response.headers["x-voice-id"], "voice-abc")
+        self.assertEqual(response.headers["x-source-text"], quote("안녕하세요", safe=""))
+        self.assertEqual(response.headers["x-translated-text"], quote("Hello", safe=""))
+        self.assertEqual(
+            response.headers["x-back-translated-text"],
+            quote("안녕하세요", safe=""),
+        )
         workflow_mock.assert_called_once()
 
     def test_text_translate_maps_voice_registration_error_to_http_409(self):

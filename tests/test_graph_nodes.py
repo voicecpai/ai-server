@@ -1,11 +1,12 @@
 import os
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 os.environ.setdefault("ELEVENLABS_API_KEY", "test-elevenlabs-key")
 
-from app.graphs.nodes import back_translate_text
+from app.graphs.nodes import back_translate_text, finalize_response_metadata
 
 
 class GraphNodeTests(unittest.TestCase):
@@ -46,6 +47,29 @@ class GraphNodeTests(unittest.TestCase):
             "Bonjour.",
             source_text="Hello.",
             source_language=None,
+        )
+
+    def test_finalize_response_metadata_includes_encoded_text_headers(self):
+        result = finalize_response_metadata(
+            {
+                "voice_id": "voice-abc",
+                "source_text": "안녕하세요",
+                "translated_text": "Hello there",
+                "back_translated_text": "안녕하세요",
+                "detected_source_language": "ko",
+            }
+        )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(
+            result["response_headers"],
+            {
+                "X-Voice-ID": "voice-abc",
+                "X-Source-Text": quote("안녕하세요", safe=""),
+                "X-Translated-Text": quote("Hello there", safe=""),
+                "X-Back-Translated-Text": quote("안녕하세요", safe=""),
+                "X-Detected-Source-Language": "ko",
+            },
         )
 
 

@@ -17,6 +17,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=[
+        "X-Source-Text",
+        "X-Translated-Text",
+        "X-Back-Translated-Text",
         "X-Detected-Source-Language",
         "X-Voice-ID",
         "Content-Type",

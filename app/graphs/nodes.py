@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from urllib.parse import quote
 
 from app.graphs.errors import (
     AudioConversionError,
@@ -253,6 +254,13 @@ def finalize_response_metadata(state: VoiceWorkflowState) -> VoiceWorkflowState:
     headers = {
         "X-Voice-ID": state["voice_id"] or "",
     }
+    for header_name, text_value in (
+        ("X-Source-Text", state.get("source_text")),
+        ("X-Translated-Text", state.get("translated_text")),
+        ("X-Back-Translated-Text", state.get("back_translated_text")),
+    ):
+        if text_value:
+            headers[header_name] = quote(text_value, safe="")
     if state.get("detected_source_language"):
         headers["X-Detected-Source-Language"] = state["detected_source_language"]
 

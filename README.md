@@ -5,7 +5,7 @@ FastAPI 기반의 오디오 처리 서버입니다.
 
 ## Features
 - 음성 파일 업로드 처리 (`multipart/form-data`)
-- STT (OpenAI Whisper)
+- STT (OpenAI Whisper, 원문 언어 자동 감지)
 - 번역 (OpenAI Chat Completions)
 - 음성 클로닝 + TTS 스트리밍 (ElevenLabs)
 - JWT Bearer 토큰 기반 인증
@@ -43,17 +43,33 @@ FastAPI 기반의 오디오 처리 서버입니다.
 처리 흐름:
 1. 업로드 파일 저장
 2. 필요 시 WebM -> WAV 변환
-3. STT
+3. STT 및 원문 언어 자동 감지
 4. 번역
-5. 사용자 음성 클로닝(최초 1회) 또는 기존 voice ID 재사용
-6. TTS 오디오 스트리밍 응답
+5. 원문 언어 기준 역번역
+6. 사용자 음성 클로닝(최초 1회) 또는 기존 voice ID 재사용
+7. TTS 오디오 생성 및 결과 리소스 저장
+8. 메타데이터 JSON 응답
 
 응답:
-- `audio/mpeg` 스트리밍 바디
-- 헤더:
-  - `X-Source-Text`: 원문 텍스트(URL 인코딩)
-  - `X-Translated-Text`: 번역 텍스트(URL 인코딩)
-  - `X-Voice-ID`: ElevenLabs voice ID
+```json
+{
+  "requestId": "12345678",
+  "voiceId": "voice-abc",
+  "detectedSourceLanguage": "ko",
+  "sourceText": "원문",
+  "translatedText": "번역문",
+  "backTranslatedText": "역번역문",
+  "audio": {
+    "url": "/internal/results/12345678/audio",
+    "mimeType": "audio/mpeg"
+  }
+}
+```
+
+오디오 조회:
+- `GET /internal/results/{requestId}/audio`
+- `Authorization: Bearer <JWT>`
+- 요청 사용자와 결과를 생성한 사용자가 같아야 접근 가능
 
 ### Text To My Voice
 - `POST /api/v1/voice/text`

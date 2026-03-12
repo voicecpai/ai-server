@@ -6,16 +6,17 @@ import shutil
 import json
 import logging
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.graphs.errors import get_status_code_for_error_code
 from app.graphs.runner import run_text_translate_workflow, run_voice_process_workflow
-from app.services import voice_service
+from app.services import result_service, voice_service
 
 router = APIRouter()
+internal_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
@@ -28,6 +29,21 @@ class TextTranslateToSpeechRequest(BaseModel):
     target_lang: str
     domain: str | None = None
     glossary: list[dict] | None = None
+
+
+class AudioResultResource(BaseModel):
+    url: str
+    mimeType: str
+
+
+class VoiceProcessResponse(BaseModel):
+    requestId: str
+    voiceId: str
+    detectedSourceLanguage: str | None = None
+    sourceText: str
+    translatedText: str
+    backTranslatedText: str
+    audio: AudioResultResource
 
 
 def _collect_audio_bytes(audio_stream) -> bytes:
@@ -62,8 +78,8 @@ def _parse_glossary_json(glossary_json: str | None) -> list[dict]:
     return [item for item in parsed if isinstance(item, dict)]
 
 
-# graph 실행 결과를 FastAPI 오디오 응답 또는 HTTP 에러로 변환한다.
-def _build_process_http_response(result: dict) -> Response:
+# graph 실행 결과를 JSON 계약 또는 HTTP 에러로 변환한다.
+def _build_process_json_response(result: dict) -> VoiceProcessResponse:
     if result.get("status") != "completed":
         raise HTTPException(
             status_code=get_status_code_for_error_code(result.get("error_code")),
@@ -86,14 +102,13 @@ def _build_process_http_response(result: dict) -> Response:
         len(audio_bytes),
     )
 
-    headers = result.get("response_headers") or {
-        "X-Voice-ID": voice_id,
-    }
-    detected_source_language = result.get("detected_source_language")
-    if detected_source_language:
-        headers["X-Detected-Source-Language"] = detected_source_language
+    try:
+        stored_result = result_service.store_process_result(result)
+    except ValueError as exc:
+        logger.exception("Invalid process result payload: request_id=%s", result.get("request_id"))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
+    return VoiceProcessResponse.model_validate(stored_result)
 
 
 # text/translate graph 결과를 FastAPI 오디오 응답 또는 HTTP 에러로 변환한다.
@@ -143,7 +158,7 @@ def _cleanup_process_files(temp_path: str, ext: str) -> None:
         logger.warning("Temporary file cleanup failed", exc_info=True)
 
 
-@router.post("/process")
+@router.post("/process", response_model=VoiceProcessResponse)
 def process_voice_translation(
     target_lang: str = Form(...),
     domain: str | None = Form(default=None),
@@ -182,9 +197,29 @@ def process_voice_translation(
                 "status": "running",
             }
         )
-        return _build_process_http_response(result)
+        return _build_process_json_response(result)
     finally:
         _cleanup_process_files(temp_path, ext)
+
+
+@internal_router.get("/internal/results/{request_id}/audio")
+def get_process_result_audio(
+    request_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        audio_path, mime_type = result_service.get_process_result_audio(
+            request_id=request_id,
+            user_id=current_user["id"],
+        )
+    except result_service.InvalidResultKeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except result_service.ResultNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except result_service.ResultAccessDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    return FileResponse(audio_path, media_type=mime_type)
 
 
 @router.post("/text")

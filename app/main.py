@@ -32,6 +32,10 @@ app.include_router(
     prefix="/api/v1/voice", 
     tags=["Voice Translation"]
 )
+app.include_router(
+    voice_translation.internal_router,
+    tags=["Voice Translation Internal"],
+)
 
 @app.get("/health")
 def health_check():

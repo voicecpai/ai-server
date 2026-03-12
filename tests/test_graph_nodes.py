@@ -1,7 +1,6 @@
 import os
 import unittest
 from unittest.mock import patch
-from urllib.parse import quote
 
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 os.environ.setdefault("ELEVENLABS_API_KEY", "test-elevenlabs-key")
@@ -65,9 +64,6 @@ class GraphNodeTests(unittest.TestCase):
             result["response_headers"],
             {
                 "X-Voice-ID": "voice-abc",
-                "X-Source-Text": quote("안녕하세요", safe=""),
-                "X-Translated-Text": quote("Hello there", safe=""),
-                "X-Back-Translated-Text": quote("안녕하세요", safe=""),
                 "X-Detected-Source-Language": "ko",
             },
         )

@@ -24,9 +24,11 @@ class Settings:
     # 경로 설정
     BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+    RESULTS_DIR: str = os.getenv("RESULTS_DIR", os.path.join(BASE_DIR, "internal_results"))
     VOICE_DB_PATH: str = os.getenv("VOICE_DB_PATH", os.path.join(UPLOAD_DIR, "voice_map.db"))
     
     # 디렉토리 자동 생성
     os.makedirs(UPLOAD_DIR, exist_ok=True)
+    os.makedirs(RESULTS_DIR, exist_ok=True)
 
 settings = Settings()

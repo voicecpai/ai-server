@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.main import app
+from app.services import result_service
 
 
 class VoiceProcessEndpointTests(unittest.TestCase):
@@ -26,6 +27,7 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         temp_path = os.path.join(settings.UPLOAD_DIR, "user-123_12345678_temp.webm")
 
         workflow_result = {
+            "request_id": "12345678",
             "status": "completed",
             "user_id": "user-123",
             "voice_id": "voice-abc",
@@ -34,9 +36,17 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             "translated_text": "Hello",
             "back_translated_text": "안녕하세요",
             "audio_bytes": b"mp3-bytes",
-            "response_headers": {
-                "X-Detected-Source-Language": "ko",
-                "X-Voice-ID": "voice-abc",
+        }
+        stored_result = {
+            "requestId": "12345678",
+            "voiceId": "voice-abc",
+            "detectedSourceLanguage": "ko",
+            "sourceText": "안녕하세요",
+            "translatedText": "Hello",
+            "backTranslatedText": "안녕하세요",
+            "audio": {
+                "url": "/internal/results/12345678/audio",
+                "mimeType": "audio/mpeg",
             },
         }
 
@@ -45,19 +55,22 @@ class VoiceProcessEndpointTests(unittest.TestCase):
                 "app.api.v1.endpoints.voice_translation.run_voice_process_workflow",
                 return_value=workflow_result,
             ) as workflow_mock:
-                response = self.client.post(
-                    "/api/v1/voice/process",
-                    data={"target_lang": "English"},
-                    files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
-                )
+                with patch(
+                    "app.api.v1.endpoints.voice_translation.result_service.store_process_result",
+                    return_value=stored_result,
+                ) as store_result_mock:
+                    response = self.client.post(
+                        "/api/v1/voice/process",
+                        data={"target_lang": "English"},
+                        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+                    )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.content, b"mp3-bytes")
-        self.assertEqual(response.headers["content-type"], "audio/mpeg")
-        self.assertEqual(response.headers["x-voice-id"], "voice-abc")
-        self.assertEqual(response.headers["x-detected-source-language"], "ko")
+        self.assertEqual(response.headers["content-type"], "application/json")
+        self.assertEqual(response.json(), stored_result)
         self.assertFalse(os.path.exists(temp_path))
         workflow_mock.assert_called_once()
+        store_result_mock.assert_called_once_with(workflow_result)
 
     def test_process_maps_workflow_failure_to_http_error(self):
         with patch(
@@ -102,6 +115,9 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             "audio_bytes": b"translated-audio",
             "response_headers": {
                 "X-Voice-ID": "voice-abc",
+                "X-Source-Text": "source",
+                "X-Translated-Text": "translated",
+                "X-Back-Translated-Text": "back-translated",
             },
         }
 
@@ -122,6 +138,9 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b"translated-audio")
         self.assertEqual(response.headers["x-voice-id"], "voice-abc")
+        self.assertEqual(response.headers["x-source-text"], "source")
+        self.assertEqual(response.headers["x-translated-text"], "translated")
+        self.assertEqual(response.headers["x-back-translated-text"], "back-translated")
         workflow_mock.assert_called_once()
 
     def test_text_translate_maps_voice_registration_error_to_http_409(self):
@@ -146,6 +165,46 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             response.json()["detail"],
             "등록된 voice_id가 없습니다. 먼저 /process로 음성을 등록해주세요.",
         )
+
+    def test_internal_result_audio_returns_file_response(self):
+        audio_path = os.path.join(settings.RESULTS_DIR, "test-audio.mp3")
+        with open(audio_path, "wb") as audio_file:
+            audio_file.write(b"stored-audio")
+
+        try:
+            with patch(
+                "app.api.v1.endpoints.voice_translation.result_service.get_process_result_audio",
+                return_value=(audio_path, "audio/mpeg"),
+            ) as audio_mock:
+                response = self.client.get("/internal/results/request-123/audio")
+        finally:
+            if os.path.exists(audio_path):
+                os.remove(audio_path)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"stored-audio")
+        self.assertEqual(response.headers["content-type"], "audio/mpeg")
+        audio_mock.assert_called_once_with(request_id="request-123", user_id="user-123")
+
+    def test_internal_result_audio_returns_json_error_when_result_is_missing(self):
+        with patch(
+            "app.api.v1.endpoints.voice_translation.result_service.get_process_result_audio",
+            side_effect=result_service.ResultNotFoundError("요청 결과를 찾을 수 없습니다."),
+        ):
+            response = self.client.get("/internal/results/request-123/audio")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"], "요청 결과를 찾을 수 없습니다.")
+
+    def test_internal_result_audio_returns_json_error_when_access_is_denied(self):
+        with patch(
+            "app.api.v1.endpoints.voice_translation.result_service.get_process_result_audio",
+            side_effect=result_service.ResultAccessDeniedError("요청 결과에 접근할 수 없습니다."),
+        ):
+            response = self.client.get("/internal/results/request-123/audio")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["detail"], "요청 결과에 접근할 수 없습니다.")
 
 
 if __name__ == "__main__":

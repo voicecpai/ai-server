@@ -104,6 +104,14 @@ app/
     voice_translation.py
 ```
 
+## Docs
+- [docs/README.md](docs/README.md)
+- [docs/Summary.md](docs/Summary.md)
+- [docs/Detail.md](docs/Detail.md)
+- [docs/Diagram.md](docs/Diagram.md)
+- [docs/State.md](docs/State.md)
+- [docs/Langgraph.md](docs/Langgraph.md)
+
 ## Setup
 
 ### 1) Install dependencies

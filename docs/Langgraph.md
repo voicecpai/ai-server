@@ -257,7 +257,7 @@ app/
 5. STT
 6. glossary 파싱
 7. 번역
-8. 역번역
+8. 원문 언어 기준 역번역
 9. voice 조회
 10. 없으면 생성
 11. TTS 시도
@@ -287,7 +287,7 @@ app/
 1. 입력 텍스트 검증
 2. `voice_id` 조회
 3. 번역
-4. 역번역
+4. 원문 언어 기준 역번역
 5. TTS
 6. stale voice 처리
 
@@ -306,7 +306,7 @@ LangGraph 도입의 목적은 서비스 함수를 전부 갈아엎는 것이 아
 - `audio_service.convert_webm_to_wav`
 - `stt_service.transcribe_audio`
 - `translation_service.translate_text`
-- `translation_service.back_translate_text_to_korean`
+- `translation_service.back_translate_text`
 - `voice_service.get_voice_id_for_user`
 - `voice_service.get_or_create_voice_id`
 - `voice_service.recreate_voice_id`
@@ -518,7 +518,7 @@ class VoiceWorkflowState(TypedDict, total=False):
 
 역할:
 
-- 번역 결과를 한국어로 역번역
+- 번역 결과를 원문 언어로 다시 번역
 
 출력:
 
@@ -526,6 +526,7 @@ class VoiceWorkflowState(TypedDict, total=False):
 
 비고:
 
+- 가능하면 `detected_source_language`를 우선 사용하고, 없으면 원문 텍스트를 참고하는 편이 좋다
 - 이 단계는 품질 점검 목적이라면 선택적 노드로 둘 수 있다
 
 #### 7. `resolve_voice_id`

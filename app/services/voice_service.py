@@ -31,15 +31,17 @@ class VoiceLimitReachedError(Exception):
     pass
 
 
+# 사용자별로 저장된 voice_id를 조회한다.
 def get_voice_id_for_user(user_id: str) -> str | None:
     return voice_store.get_voice_id(user_id)
 
 
+# stale voice 정리나 재등록을 위해 저장된 voice_id를 삭제한다.
 def delete_voice_id_for_user(user_id: str) -> None:
     voice_store.delete_voice_id(user_id)
 
 
-# Clone
+# 기존 voice가 있으면 재사용하고, 없으면 새로 cloning한다.
 def get_or_create_voice_id(user_id: str, audio_path: str) -> str:
     with VOICE_DB_LOCK:
         existing_voice_id = voice_store.get_voice_id(user_id)
@@ -49,12 +51,14 @@ def get_or_create_voice_id(user_id: str, audio_path: str) -> str:
         return _clone_voice_and_persist(user_id, audio_path)
 
 
+# stale voice 복구를 위해 기존 voice를 지우고 다시 생성한다.
 def recreate_voice_id(user_id: str, audio_path: str) -> str:
     with VOICE_DB_LOCK:
         voice_store.delete_voice_id(user_id)
         return _clone_voice_and_persist(user_id, audio_path)
 
 
+# ElevenLabs cloning API를 호출하고 성공한 voice_id를 영속화한다.
 def _clone_voice_and_persist(user_id: str, audio_path: str) -> str:
     headers = {"xi-api-key": settings.ELEVENLABS_API_KEY}
     url = "https://api.elevenlabs.io/v1/voices/add"
@@ -82,6 +86,7 @@ def _clone_voice_and_persist(user_id: str, audio_path: str) -> str:
     return voice_id
 
 
+# TTS 실패 응답이 voice_id 유실 때문인지 판별한다.
 def _is_voice_not_found_response(response: requests.Response) -> bool:
     try:
         payload = response.json()
@@ -97,6 +102,7 @@ def _is_voice_not_found_response(response: requests.Response) -> bool:
     return False
 
 
+# ElevenLabs 오류 응답에서 status와 메시지를 구조적으로 꺼낸다.
 def _extract_detail_status_and_message(response: requests.Response) -> tuple[str | None, str | None]:
     try:
         payload = response.json()
@@ -113,6 +119,7 @@ def _extract_detail_status_and_message(response: requests.Response) -> tuple[str
     return None, None
 
 
+# 에러 응답 본문을 사람이 읽기 쉬운 문자열로 정리한다.
 def _extract_tts_error_message(response: requests.Response) -> str:
     raw = response.text or ""
     try:
@@ -122,7 +129,7 @@ def _extract_tts_error_message(response: requests.Response) -> str:
         return raw
 
 
-# TTS
+# voice_id와 입력 텍스트로 ElevenLabs 스트리밍 TTS를 생성한다.
 def stream_speech(text: str, voice_id: str):
     headers = {
         "xi-api-key": settings.ELEVENLABS_API_KEY,

@@ -13,6 +13,7 @@ _INIT_LOCK = threading.Lock()
 _initialized = False
 
 
+# voice_id 저장용 SQLite DB 연결을 만들고 디렉터리를 준비한다.
 def _connect() -> sqlite3.Connection:
     db_dir = os.path.dirname(settings.VOICE_DB_PATH)
     if db_dir:
@@ -21,6 +22,7 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+# 사용자별 voice_id를 저장할 테이블을 생성한다.
 def _create_table(conn: sqlite3.Connection) -> None:
     conn.execute(
         f"""
@@ -34,6 +36,7 @@ def _create_table(conn: sqlite3.Connection) -> None:
     )
 
 
+# 구버전 JSON voice 매핑 파일이 있으면 SQLite 테이블로 옮긴다.
 def _migrate_legacy_json(conn: sqlite3.Connection) -> None:
     if not os.path.exists(LEGACY_JSON_PATH):
         return
@@ -67,6 +70,7 @@ def _migrate_legacy_json(conn: sqlite3.Connection) -> None:
     )
 
 
+# voice 저장소를 최초 한 번만 초기화한다.
 def init_voice_store() -> None:
     global _initialized
 
@@ -83,6 +87,7 @@ def init_voice_store() -> None:
         _initialized = True
 
 
+# 사용자에게 연결된 voice_id를 조회한다.
 def get_voice_id(user_id: str) -> str | None:
     init_voice_store()
 
@@ -94,6 +99,7 @@ def get_voice_id(user_id: str) -> str | None:
         return row[0] if row else None
 
 
+# 사용자별 voice_id를 저장하거나 갱신한다.
 def upsert_voice_id(user_id: str, voice_id: str) -> None:
     init_voice_store()
 
@@ -111,6 +117,7 @@ def upsert_voice_id(user_id: str, voice_id: str) -> None:
         conn.commit()
 
 
+# 사용자에게 저장된 voice_id를 삭제한다.
 def delete_voice_id(user_id: str) -> None:
     init_voice_store()
 

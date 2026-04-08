@@ -73,6 +73,11 @@ uploads/
 *.json
 *.db
 
-Make*.md
-Langgraph.md
-*.Langgraph.md
+# --------------------
+# Docs
+# --------------------
+# 문서 원본(md)은 유지하고, 다이어그램 산출물/기타 파일은 커밋하지 않음
+docs/**
+!docs/
+!docs/**/*.md
+!*.md

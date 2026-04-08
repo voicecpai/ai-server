@@ -4,10 +4,8 @@ import os
 from pydub import AudioSegment
 from app.core.config import settings
 
+# WebM 업로드 파일을 Whisper와 voice clone에 맞는 WAV로 변환한다.
 def convert_webm_to_wav(webm_path: str) -> str:
-    """
-    WebM 파일을 WAV로 변환하고 경로를 반환합니다.
-    """
     try:
         filename = os.path.splitext(os.path.basename(webm_path))[0]
         wav_path = os.path.join(settings.UPLOAD_DIR, f"{filename}.wav")

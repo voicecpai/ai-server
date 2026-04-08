@@ -15,11 +15,20 @@ security_scheme = HTTPBearer()
 logger = logging.getLogger(__name__)
 
 
+# JWT secret이 비어 있거나 잘못된 형식이면 인증 전에 즉시 실패한다.
 def _resolve_jwt_secret() -> str | bytes:
+    secret = (settings.JWT_SECRET_KEY or "").strip()
+    if not secret:
+        logger.error("JWT secret is missing")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="JWT secret configuration is missing",
+        )
+
     if not settings.JWT_SECRET_IS_BASE64:
-        return settings.JWT_SECRET_KEY
+        return secret
     try:
-        return base64.b64decode(settings.JWT_SECRET_KEY)
+        return base64.b64decode(secret, validate=True)
     except Exception as exc:
         logger.error("JWT_SECRET_IS_BASE64=true but secret is not valid Base64")
         raise HTTPException(

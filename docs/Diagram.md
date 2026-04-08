@@ -1,5 +1,9 @@
 # Voice Translation Server 아키텍처 다이어그램
 
+![VoiceTwin AI Server Workflow](./assets/project_workflow.png)
+
+`project_workflow.png`는 현재 코드 기준의 전체 요청 흐름과 LangGraph 분기를 한 장으로 정리한 PNG 버전이다.
+
 ## 1. 문서 목적
 
 이 문서는 현재 `ai-server`의 LangGraph 기반 구조를 다이어그램 중심으로 설명하기 위한 문서다.

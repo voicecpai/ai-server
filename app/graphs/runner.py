@@ -22,7 +22,7 @@ def _get_voice_process_graph():
     return _voice_process_graph
 
 
-# text/translate graph 객체를 첫 실행 시점에만 생성한다.
+# text/translate graph 객체도 첫 실행 시점에만 생성해 재사용한다.
 def _get_text_translate_graph():
     global _text_translate_graph
     if _text_translate_graph is None:
@@ -32,7 +32,7 @@ def _get_text_translate_graph():
     return _text_translate_graph
 
 
-# /process workflow 실행, 실패 상태 변환, 후처리 cleanup을 한 곳에서 감싼다.
+# /process workflow 실행을 공통 진입점으로 감싸고 실패 시 에러 상태로 변환한다.
 def run_voice_process_workflow(initial_state: VoiceWorkflowState) -> VoiceWorkflowState:
     state = dict(initial_state)
     try:
@@ -52,7 +52,7 @@ def run_voice_process_workflow(initial_state: VoiceWorkflowState) -> VoiceWorkfl
             logger.warning("Temporary file cleanup failed after graph execution", exc_info=True)
 
 
-# /text/translate workflow 실행과 실패 상태 변환을 공통 runner로 감싼다.
+# /text/translate workflow도 동일한 방식으로 실행하고 예외를 상태 객체로 정리한다.
 def run_text_translate_workflow(initial_state: VoiceWorkflowState) -> VoiceWorkflowState:
     state = dict(initial_state)
     try:

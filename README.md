@@ -2,6 +2,27 @@
 
 FastAPI 기반의 음성 처리 서버입니다. 업로드한 음성을 STT로 텍스트화하고, 목표 언어로 번역한 뒤, 사용자 음성으로 TTS 결과를 생성합니다. 현재 구현은 endpoint에서 직접 비즈니스 로직을 처리하지 않고 `endpoint -> runner -> LangGraph -> node -> service` 계층으로 분리되어 있습니다.
 
+## Where To Look First
+
+- `State`
+  [app/graphs/state.py](./app/graphs/state.py)
+  workflow 전체에서 공유하는 상태 필드 정의
+- `Node`
+  [app/graphs/nodes.py](./app/graphs/nodes.py)
+  STT, 번역, 역번역, voice 조회/생성, TTS 같은 실제 단계 함수
+- `Edge`
+  [app/graphs/voice_process_graph.py](./app/graphs/voice_process_graph.py)
+  `/process` graph의 node 연결과 흐름 정의
+- `Edge`
+  [app/graphs/text_translate_graph.py](./app/graphs/text_translate_graph.py)
+  `/text/translate` graph의 node 연결과 흐름 정의
+- `Conditional Routing`
+  [app/graphs/routing.py](./app/graphs/routing.py)
+  조건 분기 시 다음 edge가 어디로 갈지 결정하는 함수
+- `Runner`
+  [app/graphs/runner.py](./app/graphs/runner.py)
+  endpoint가 graph를 직접 실행하지 않고 공통 진입점으로 감싸는 계층
+
 ## Features
 - `POST /api/v1/voice/process` 음성 업로드 후 STT -> 번역 -> 역번역 -> voice clone/reuse -> TTS -> 결과 저장
 - `POST /api/v1/voice/text` 등록된 voice_id를 사용해 입력 텍스트를 바로 음성으로 변환

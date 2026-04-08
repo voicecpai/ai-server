@@ -52,25 +52,76 @@ class VoiceProcessEndpointTests(unittest.TestCase):
 
         with patch("app.api.v1.endpoints.voice_translation.uuid.uuid4", return_value=fixed_uuid):
             with patch(
-                "app.api.v1.endpoints.voice_translation.run_voice_process_workflow",
-                return_value=workflow_result,
-            ) as workflow_mock:
+                "app.api.v1.endpoints.voice_translation.result_service.build_process_fingerprint",
+                return_value="fingerprint-123",
+            ) as fingerprint_mock:
                 with patch(
-                    "app.api.v1.endpoints.voice_translation.result_service.store_process_result",
-                    return_value=stored_result,
-                ) as store_result_mock:
-                    response = self.client.post(
-                        "/api/v1/voice/process",
-                        data={"target_lang": "English"},
-                        files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
-                    )
+                    "app.api.v1.endpoints.voice_translation.result_service.get_cached_process_result",
+                    return_value=None,
+                ) as cached_result_mock:
+                    with patch(
+                        "app.api.v1.endpoints.voice_translation.run_voice_process_workflow",
+                        return_value=workflow_result,
+                    ) as workflow_mock:
+                        with patch(
+                            "app.api.v1.endpoints.voice_translation.result_service.store_process_result",
+                            return_value=stored_result,
+                        ) as store_result_mock:
+                            response = self.client.post(
+                                "/api/v1/voice/process",
+                                data={"target_lang": "English"},
+                                files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+                            )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["content-type"], "application/json")
         self.assertEqual(response.json(), stored_result)
         self.assertFalse(os.path.exists(temp_path))
+        fingerprint_mock.assert_called_once()
+        cached_result_mock.assert_called_once_with(fingerprint="fingerprint-123", user_id="user-123")
         workflow_mock.assert_called_once()
         store_result_mock.assert_called_once_with(workflow_result)
+
+    def test_process_reuses_cached_result_without_running_workflow(self):
+        fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+        temp_path = os.path.join(settings.UPLOAD_DIR, "user-123_12345678_temp.webm")
+        cached_result = {
+            "requestId": "cached-1234",
+            "voiceId": "voice-abc",
+            "detectedSourceLanguage": "ko",
+            "sourceText": "안녕하세요",
+            "translatedText": "Hello",
+            "backTranslatedText": "안녕하세요",
+            "audio": {
+                "url": "/internal/results/cached-1234/audio",
+                "mimeType": "audio/mpeg",
+            },
+        }
+
+        with patch("app.api.v1.endpoints.voice_translation.uuid.uuid4", return_value=fixed_uuid):
+            with patch(
+                "app.api.v1.endpoints.voice_translation.result_service.build_process_fingerprint",
+                return_value="fingerprint-123",
+            ) as fingerprint_mock:
+                with patch(
+                    "app.api.v1.endpoints.voice_translation.result_service.get_cached_process_result",
+                    return_value=cached_result,
+                ) as cached_result_mock:
+                    with patch(
+                        "app.api.v1.endpoints.voice_translation.run_voice_process_workflow",
+                    ) as workflow_mock:
+                        response = self.client.post(
+                            "/api/v1/voice/process",
+                            data={"target_lang": "English"},
+                            files={"audio": ("sample.webm", b"fake-audio", "audio/webm")},
+                        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), cached_result)
+        self.assertFalse(os.path.exists(temp_path))
+        fingerprint_mock.assert_called_once()
+        cached_result_mock.assert_called_once_with(fingerprint="fingerprint-123", user_id="user-123")
+        workflow_mock.assert_not_called()
 
     def test_process_maps_workflow_failure_to_http_error(self):
         with patch(

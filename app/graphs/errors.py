@@ -41,6 +41,12 @@ class TranslationWorkflowError(WorkflowError):
         super().__init__("TRANSLATION_ERROR", message, 502)
 
 
+## 역번역 기반 품질 평가가 기준 이하일 때 명시적으로 전달한다.
+class TranslationQualityWorkflowError(WorkflowError):
+    def __init__(self, message: str):
+        super().__init__("TRANSLATION_QUALITY_LOW", message, 422)
+
+
 ## ElevenLabs 커스텀 보이스 한도 초과를 명시적으로 전달한다.
 class VoiceLimitWorkflowError(WorkflowError):
     def __init__(self, message: str):
@@ -88,6 +94,8 @@ def build_error_state(state: dict[str, Any], exc: Exception) -> dict[str, Any]:
 def get_status_code_for_error_code(error_code: str | None) -> int:
     if error_code == "INPUT_VALIDATION_ERROR":
         return 400
+    if error_code == "TRANSLATION_QUALITY_LOW":
+        return 422
     if error_code in {"VOICE_LIMIT_REACHED", "VOICE_REGISTRATION_REQUIRED"}:
         return 409
     if error_code in {"STT_ERROR", "TRANSLATION_ERROR", "TTS_ERROR"}:

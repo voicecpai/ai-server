@@ -8,14 +8,16 @@ from app.core.config import settings
 client = OpenAI(api_key=settings.OPENAI_API_KEY)
 logger = logging.getLogger(__name__)
 
+
+# 번역 프롬프트에 삽입할 용어집 규칙 문자열을 만든다.
 def _build_glossary_prompt(glossary_terms: list[dict]) -> str:
     if not glossary_terms:
         return ""
 
     rules: list[str] = []
     for term in glossary_terms:
-        source_term = str(term.get("sourceTerm", "")).strip()
-        target_term = str(term.get("targetTerm", "")).strip()
+        source_term = str(term.get("sourceTerm") or term.get("source") or "").strip()
+        target_term = str(term.get("targetTerm") or term.get("target") or "").strip()
         if not source_term or not target_term:
             continue
         rules.append(f"- {source_term} => {target_term}")
@@ -30,11 +32,14 @@ def _build_glossary_prompt(glossary_terms: list[dict]) -> str:
     )
 
 
+# 입력 텍스트를 목표 언어로 자연스럽게 번역한다.
 def translate_text(
     text: str,
     target_lang: str,
     domain: str | None = None,
     glossary_terms: list[dict] | None = None,
+    quality_feedback: str | None = None,
+    retry_count: int = 0,
 ) -> str:
     domain_clause = f" 도메인은 {domain}야." if domain else ""
     glossary_clause = _build_glossary_prompt(glossary_terms or [])
@@ -45,6 +50,12 @@ def translate_text(
     )
     if glossary_clause:
         system_prompt += "\n" + glossary_clause
+    if retry_count > 0 and quality_feedback:
+        system_prompt += (
+            "\n이전 번역 품질 평가에서 아래 문제가 발견되었어. "
+            "같은 의미를 유지하면서 이 문제를 반드시 보완해.\n"
+            f"- {quality_feedback}"
+        )
     
     try:
         response = client.chat.completions.create(
@@ -58,7 +69,7 @@ def translate_text(
         return response.choices[0].message.content.strip()
     except Exception as e:
         logger.exception("Translation Error")
-        raise RuntimeError(f"번역 실패: {e}")
+        raise RuntimeError(f"번역 실패: {e}") from e
 
 
 # 번역 결과를 원문 언어로 되돌려 의미 보존 여부를 확인한다.
@@ -94,4 +105,4 @@ def back_translate_text(
         return response.choices[0].message.content.strip()
     except Exception as e:
         logger.exception("Back Translation Error")
-        return ""
+        raise RuntimeError(f"역번역 실패: {e}") from e

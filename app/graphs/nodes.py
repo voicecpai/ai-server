@@ -7,12 +7,13 @@ from app.graphs.errors import (
     InputValidationError,
     STTWorkflowError,
     TranslationWorkflowError,
+    TranslationQualityWorkflowError,
     TTSWorkflowError,
     VoiceLimitWorkflowError,
     VoiceRegistrationRequiredError,
 )
 from app.graphs.state import VoiceWorkflowState
-from app.services import audio_service, stt_service, translation_service, voice_service
+from app.services import audio_service, evaluation_service, stt_service, translation_service, voice_service
 
 
 # 사용자에게 그대로 보여줄 ElevenLabs 보이스 한도 메시지를 만든다.
@@ -43,6 +44,8 @@ def initialize_process_request(state: VoiceWorkflowState) -> VoiceWorkflowState:
         "stale_voice_detected": False,
         "needs_voice_clone": False,
         "should_recreate_stale_voice": True,
+        "translation_retry_count": state.get("translation_retry_count", 0),
+        "should_retry_translation": False,
     }
 
 
@@ -71,6 +74,8 @@ def initialize_text_translate_request(state: VoiceWorkflowState) -> VoiceWorkflo
         "stale_voice_detected": False,
         "logs": state.get("logs", []),
         "metrics": state.get("metrics", {}),
+        "translation_retry_count": state.get("translation_retry_count", 0),
+        "should_retry_translation": False,
     }
 
 
@@ -130,12 +135,15 @@ def translate_text(state: VoiceWorkflowState) -> VoiceWorkflowState:
             state["target_lang"],
             domain=state.get("domain"),
             glossary_terms=state.get("glossary_terms"),
+            quality_feedback=state.get("translation_quality_reason"),
+            retry_count=state.get("translation_retry_count", 0),
         )
     except Exception as exc:
         raise TranslationWorkflowError(f"번역 실패: {exc}") from exc
 
     return {
         "translated_text": translated_text,
+        "should_retry_translation": False,
     }
 
 
@@ -152,6 +160,37 @@ def back_translate_text(state: VoiceWorkflowState) -> VoiceWorkflowState:
 
     return {
         "back_translated_text": back_translated_text,
+    }
+
+
+# 원문과 역번역을 비교해 품질을 점수화하고, 필요 시 재번역 여부를 결정한다.
+def evaluate_translation_quality(state: VoiceWorkflowState) -> VoiceWorkflowState:
+    evaluation = evaluation_service.evaluate_translation_quality(
+        source_text=state.get("source_text", ""),
+        translated_text=state.get("translated_text", ""),
+        back_translated_text=state.get("back_translated_text", ""),
+        glossary_terms=state.get("glossary_terms"),
+    )
+
+    retry_count = state.get("translation_retry_count", 0)
+    should_retry = not evaluation["passed"] and retry_count < 1
+
+    if not evaluation["passed"] and not should_retry:
+        raise TranslationQualityWorkflowError(
+            f"{evaluation['reason']} (score={evaluation['score']:.2f})"
+        )
+
+    return {
+        "translation_quality_score": evaluation["score"],
+        "translation_quality_level": evaluation["level"],
+        "translation_quality_reason": evaluation["reason"],
+        "translation_quality_passed": evaluation["passed"],
+        "should_retry_translation": should_retry,
+        "translation_retry_count": retry_count + 1 if should_retry else retry_count,
+        "metrics": {
+            **state.get("metrics", {}),
+            "translation_quality": evaluation.get("metrics", {}),
+        },
     }
 
 

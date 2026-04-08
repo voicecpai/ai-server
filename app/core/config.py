@@ -8,7 +8,7 @@ load_dotenv()
 
 class Settings:
     # Spring Boot와 공유하는 JWT 설정
-    JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "RANDOM_SECRET_KEY") # Spring의 secret값과 동일해야 함
+    JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "").strip() # Spring의 secret값과 동일해야 함
     # 단일 값(HS256) 또는 콤마 구분(HS256,HS512) 모두 허용
     _jwt_algorithms_raw: str = os.getenv("JWT_ALGORITHMS", os.getenv("JWT_ALGORITHM", "HS256,HS512"))
     JWT_ALGORITHMS: list[str] = [alg.strip() for alg in _jwt_algorithms_raw.split(",") if alg.strip()]
@@ -25,10 +25,13 @@ class Settings:
     BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
     RESULTS_DIR: str = os.getenv("RESULTS_DIR", os.path.join(BASE_DIR, "internal_results"))
-    VOICE_DB_PATH: str = os.getenv("VOICE_DB_PATH", os.path.join(UPLOAD_DIR, "voice_map.db"))
+    VOICE_DB_PATH: str = os.getenv("VOICE_DB_PATH", os.path.join(BASE_DIR, "data", "voice_map.db"))
     
     # 디렉토리 자동 생성
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     os.makedirs(RESULTS_DIR, exist_ok=True)
+    _voice_db_dir = os.path.dirname(VOICE_DB_PATH)
+    if _voice_db_dir:
+        os.makedirs(_voice_db_dir, exist_ok=True)
 
 settings = Settings()

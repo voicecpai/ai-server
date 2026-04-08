@@ -20,10 +20,12 @@ internal_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+# 요청 payload 모델 정의
 class TextToSpeechRequest(BaseModel):
     text: str
 
 
+# text/translate 요청의 payload 모델 정의
 class TextTranslateToSpeechRequest(BaseModel):
     text: str
     target_lang: str
@@ -46,6 +48,7 @@ class VoiceProcessResponse(BaseModel):
     audio: AudioResultResource
 
 
+# text/translate graph 실행 결과를 FastAPI 오디오 응답 또는 HTTP 에러로 변환한다.
 def _collect_audio_bytes(audio_stream) -> bytes:
     try:
         audio_bytes = b"".join(chunk for chunk in audio_stream if chunk)
@@ -62,7 +65,7 @@ def _collect_audio_bytes(audio_stream) -> bytes:
 
     return audio_bytes
 
-
+# glossary JSON 문자열을 파싱하여 용어집 항목 목록으로 변환한다.
 def _parse_glossary_json(glossary_json: str | None) -> list[dict]:
     if not glossary_json:
         return []
@@ -158,6 +161,7 @@ def _cleanup_process_files(temp_path: str, ext: str) -> None:
         logger.warning("Temporary file cleanup failed", exc_info=True)
 
 
+# /process 요청의 상태 전이와 복구 경로를 LangGraph로 조립한다.
 @router.post("/process", response_model=VoiceProcessResponse)
 def process_voice_translation(
     target_lang: str = Form(...),
@@ -181,10 +185,31 @@ def process_voice_translation(
     with open(temp_path, "wb") as buffer:
         shutil.copyfileobj(audio.file, buffer)
 
+# 먼저 요청 지문을 생성하여 캐시된 결과가 있는지 확인한다. 캐시된 결과가 있으면 재사용하고, 없으면 워크플로우를 실행한다.
     try:
+        request_fingerprint = result_service.build_process_fingerprint(
+            user_id=user_id,
+            target_lang=target_lang,
+            domain=domain,
+            glossary_terms=glossary_terms,
+            audio_path=temp_path,
+        )
+        cached_result = result_service.get_cached_process_result(
+            fingerprint=request_fingerprint,
+            user_id=user_id,
+        )
+        if cached_result:
+            logger.info(
+                "Reusing cached process result: user_id=%s, request_id=%s",
+                user_id,
+                cached_result.get("requestId"),
+            )
+            return VoiceProcessResponse.model_validate(cached_result)
+
         result = run_voice_process_workflow(
             {
                 "request_id": request_id,
+                "request_fingerprint": request_fingerprint,
                 "route": "process",
                 "user_id": user_id,
                 "target_lang": target_lang,
@@ -202,6 +227,7 @@ def process_voice_translation(
         _cleanup_process_files(temp_path, ext)
 
 
+# /results/{request_id}/audio 엔드포인트에서 처리 결과 오디오 파일을 반환한다. 결과가 없거나 접근 권한이 없는 경우 적절한 HTTP 에러를 반환한다.
 @internal_router.get("/internal/results/{request_id}/audio")
 def get_process_result_audio(
     request_id: str,
@@ -222,6 +248,7 @@ def get_process_result_audio(
     return FileResponse(audio_path, media_type=mime_type)
 
 
+# text/translate graph 결과를 FastAPI 오디오 응답 또는 HTTP 에러로 변환한다.
 @router.post("/text")
 def process_text_to_my_voice(
     payload: TextToSpeechRequest,
@@ -276,6 +303,7 @@ def process_text_to_my_voice(
     return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
 
 
+# /text/translate 요청의 payload 모델 정의
 @router.post("/text/translate")
 def process_text_translate_to_my_voice(
     payload: TextTranslateToSpeechRequest,

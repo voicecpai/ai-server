@@ -19,9 +19,6 @@ FastAPI 기반의 음성 처리 서버입니다. 업로드한 음성을 STT로 �
 - `Conditional Routing`
   [app/graphs/routing.py](./app/graphs/routing.py)
   조건 분기 시 다음 edge가 어디로 갈지 결정하는 함수
-- `Runner`
-  [app/graphs/runner.py](./app/graphs/runner.py)
-  endpoint가 graph를 직접 실행하지 않고 공통 진입점으로 감싸는 계층
 
 ## Features
 - `POST /api/v1/voice/process` 음성 업로드 후 STT -> 번역 -> 역번역 -> voice clone/reuse -> TTS -> 결과 저장

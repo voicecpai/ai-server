@@ -24,10 +24,11 @@ class VoiceProcessEndpointTests(unittest.TestCase):
 
     def test_process_uses_workflow_result_and_cleans_temp_file(self):
         fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
-        temp_path = os.path.join(settings.UPLOAD_DIR, "user-123_12345678_temp.webm")
+        full_request_id = fixed_uuid.hex
+        temp_path = os.path.join(settings.UPLOAD_DIR, f"user-123_{full_request_id}_temp.webm")
 
         workflow_result = {
-            "request_id": "12345678",
+            "request_id": full_request_id,
             "status": "completed",
             "user_id": "user-123",
             "voice_id": "voice-abc",
@@ -38,14 +39,14 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             "audio_bytes": b"mp3-bytes",
         }
         stored_result = {
-            "requestId": "12345678",
+            "requestId": full_request_id,
             "voiceId": "voice-abc",
             "detectedSourceLanguage": "ko",
             "sourceText": "안녕하세요",
             "translatedText": "Hello",
             "backTranslatedText": "안녕하세요",
             "audio": {
-                "url": "/internal/results/12345678/audio",
+                "url": f"/internal/results/{full_request_id}/audio",
                 "mimeType": "audio/mpeg",
             },
         }
@@ -81,10 +82,12 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         cached_result_mock.assert_called_once_with(fingerprint="fingerprint-123", user_id="user-123")
         workflow_mock.assert_called_once()
         store_result_mock.assert_called_once_with(workflow_result)
+        self.assertEqual(workflow_mock.call_args.args[0]["request_id"], full_request_id)
+        self.assertEqual(workflow_mock.call_args.args[0]["temp_path"], temp_path)
 
     def test_process_reuses_cached_result_without_running_workflow(self):
         fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
-        temp_path = os.path.join(settings.UPLOAD_DIR, "user-123_12345678_temp.webm")
+        temp_path = os.path.join(settings.UPLOAD_DIR, f"user-123_{fixed_uuid.hex}_temp.webm")
         cached_result = {
             "requestId": "cached-1234",
             "voiceId": "voice-abc",
@@ -155,6 +158,7 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         self.assertIn("glossary_json 파싱 실패", response.json()["detail"])
 
     def test_text_translate_uses_workflow_result(self):
+        fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
         workflow_result = {
             "status": "completed",
             "user_id": "user-123",
@@ -172,19 +176,20 @@ class VoiceProcessEndpointTests(unittest.TestCase):
             },
         }
 
-        with patch(
-            "app.api.v1.endpoints.voice_translation.run_text_translate_workflow",
-            return_value=workflow_result,
-        ) as workflow_mock:
-            response = self.client.post(
-                "/api/v1/voice/text/translate",
-                json={
-                    "text": "안녕하세요",
-                    "target_lang": "English",
-                    "domain": "travel",
-                    "glossary": [{"sourceTerm": "안녕하세요", "targetTerm": "Hello"}],
-                },
-            )
+        with patch("app.api.v1.endpoints.voice_translation.uuid.uuid4", return_value=fixed_uuid):
+            with patch(
+                "app.api.v1.endpoints.voice_translation.run_text_translate_workflow",
+                return_value=workflow_result,
+            ) as workflow_mock:
+                response = self.client.post(
+                    "/api/v1/voice/text/translate",
+                    json={
+                        "text": "안녕하세요",
+                        "target_lang": "English",
+                        "domain": "travel",
+                        "glossary": [{"sourceTerm": "안녕하세요", "targetTerm": "Hello"}],
+                    },
+                )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b"translated-audio")
@@ -193,6 +198,10 @@ class VoiceProcessEndpointTests(unittest.TestCase):
         self.assertEqual(response.headers["x-translated-text"], "translated")
         self.assertEqual(response.headers["x-back-translated-text"], "back-translated")
         workflow_mock.assert_called_once()
+        self.assertEqual(
+            workflow_mock.call_args.args[0]["request_id"],
+            fixed_uuid.hex,
+        )
 
     def test_text_translate_maps_voice_registration_error_to_http_409(self):
         with patch(

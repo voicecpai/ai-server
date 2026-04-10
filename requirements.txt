@@ -4,6 +4,7 @@ python-dotenv
 openai
 requests
 pydub
+audioop-lts; python_version >= "3.13"
 python-jose
 python-multipart
 faster-whisper

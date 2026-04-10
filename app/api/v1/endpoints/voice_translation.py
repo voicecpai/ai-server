@@ -48,6 +48,11 @@ class VoiceProcessResponse(BaseModel):
     audio: AudioResultResource
 
 
+# 결과 저장 경로와 상관관계 추적에 사용할 충돌 가능성이 낮은 request_id를 만든다.
+def _new_request_id() -> str:
+    return uuid.uuid4().hex
+
+
 # text/translate graph 실행 결과를 FastAPI 오디오 응답 또는 HTTP 에러로 변환한다.
 def _collect_audio_bytes(audio_stream) -> bytes:
     try:
@@ -179,7 +184,7 @@ def process_voice_translation(
 
     filename = audio.filename or "audio.webm"
     ext = os.path.splitext(filename)[1].lower() or ".webm"
-    request_id = uuid.uuid4().hex[:8]
+    request_id = _new_request_id()
     temp_path = os.path.join(settings.UPLOAD_DIR, f"{user_id}_{request_id}_temp{ext}")
 
     with open(temp_path, "wb") as buffer:
@@ -312,7 +317,7 @@ def process_text_translate_to_my_voice(
     user_id = current_user["id"]
     result = run_text_translate_workflow(
         {
-            "request_id": uuid.uuid4().hex[:8],
+            "request_id": _new_request_id(),
             "route": "text_translate",
             "user_id": user_id,
             "input_text": payload.text,
